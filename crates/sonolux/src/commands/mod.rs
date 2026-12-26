@@ -4,13 +4,16 @@ pub mod config_cmd;
 pub mod control;
 pub mod doctor;
 pub mod instance;
+#[cfg(unix)]
 pub mod login;
 pub mod misc;
 pub mod render;
 pub mod run;
+#[cfg_attr(windows, path = "../windows/service.rs")]
 pub mod service;
 pub mod settings;
 pub mod usage;
+#[cfg(unix)]
 pub mod wallpaper;
 
 use std::path::PathBuf;
@@ -58,19 +61,17 @@ pub fn config_path(global: &GlobalArgs) -> PathBuf {
 
 /// Make a path relative to `$HOME` look like `~/...` for messages.
 pub fn pretty_path(path: &std::path::Path) -> String {
-    if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
-        if let Ok(rest) = path.strip_prefix(&home) {
-            return format!("~/{}", rest.display());
-        }
-    }
-    path.display().to_string()
+    sonolux_core::paths::tilde(path)
 }
 
 /// Look for an executable in `$PATH`.
 pub fn find_in_path(name: &str) -> Option<PathBuf> {
-    use std::os::unix::fs::PermissionsExt;
     let path = std::env::var_os("PATH")?;
+    #[cfg(windows)]
+    return std::env::split_paths(&path).map(|dir| dir.join(format!("{name}.exe"))).find(|f| f.is_file());
+    #[cfg(unix)]
     std::env::split_paths(&path).map(|dir| dir.join(name)).find(|candidate| {
+        use std::os::unix::fs::PermissionsExt;
         std::fs::metadata(candidate).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
     })
 }

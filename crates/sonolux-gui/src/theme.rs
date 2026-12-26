@@ -441,12 +441,19 @@ impl Appearance {
     }
 }
 
+/// Whether Windows shows apps dark or light.
+#[cfg(windows)]
+pub fn detect_system_theme() -> Option<Theme> {
+    sonolux_core::windows::apps_use_light_theme().map(|light| if light { Theme::Light } else { Theme::Dark })
+}
+
 /// Ask the desktop whether it prefers dark or light.
 ///
 /// winit does not report the system theme on Linux, so this asks the XDG
 /// desktop portal (implemented by both GNOME and KDE), then falls back to
 /// GNOME's gsettings and KDE's `kdeglobals`. Spawns short-lived processes:
 /// call it off the UI thread.
+#[cfg(unix)]
 pub fn detect_system_theme() -> Option<Theme> {
     portal_color_scheme().or_else(gsettings_color_scheme).or_else(kde_color_scheme).or_else(|| {
         std::env::var("GTK_THEME").ok().map(|t| {
@@ -459,6 +466,7 @@ pub fn detect_system_theme() -> Option<Theme> {
     })
 }
 
+#[cfg(unix)]
 fn run(cmd: &str, args: &[&str]) -> Option<String> {
     let out = std::process::Command::new(cmd)
         .args(args)
@@ -470,6 +478,7 @@ fn run(cmd: &str, args: &[&str]) -> Option<String> {
 }
 
 /// Portal `color-scheme`: 1 = prefer dark, 2 = prefer light, 0 = no preference.
+#[cfg(unix)]
 fn portal_color_scheme() -> Option<Theme> {
     let out = run(
         "busctl",
@@ -508,6 +517,7 @@ fn portal_color_scheme() -> Option<Theme> {
 }
 
 /// Parse busctl (`v u 1`) or gdbus (`(<<uint32 1>>,)`) replies.
+#[cfg(any(unix, test))]
 fn parse_portal_reply(out: &str) -> Option<Theme> {
     let digit = out.trim().trim_end_matches([')', ',', '>']).chars().rev().find(|c| c.is_ascii_digit())?;
     match digit {
@@ -517,6 +527,7 @@ fn parse_portal_reply(out: &str) -> Option<Theme> {
     }
 }
 
+#[cfg(unix)]
 fn gsettings_color_scheme() -> Option<Theme> {
     let out = run("gsettings", &["get", "org.gnome.desktop.interface", "color-scheme"])?;
     if out.contains("prefer-dark") {
@@ -529,6 +540,7 @@ fn gsettings_color_scheme() -> Option<Theme> {
 }
 
 /// KDE: judge by the window background colour of the active colour scheme.
+#[cfg(unix)]
 fn kde_color_scheme() -> Option<Theme> {
     let base = std::env::var_os("XDG_CONFIG_HOME")
         .map(std::path::PathBuf::from)
@@ -537,6 +549,7 @@ fn kde_color_scheme() -> Option<Theme> {
     parse_kdeglobals(&text)
 }
 
+#[cfg(any(unix, test))]
 fn parse_kdeglobals(text: &str) -> Option<Theme> {
     let mut in_window = false;
     for line in text.lines() {

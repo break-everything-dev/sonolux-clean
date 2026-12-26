@@ -148,6 +148,7 @@ impl Key {
 
     /// Fallback when no keymap is available: map a Linux evdev key code
     /// (US layout positions).
+    #[cfg(any(unix, test))]
     pub(crate) fn from_evdev(code: u32) -> Self {
         match code {
             105 => Self::Left,

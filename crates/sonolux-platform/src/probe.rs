@@ -6,19 +6,31 @@
 //! the way the visualizer would ([`BackendChoice`]), picks a config the same
 //! way and creates the same OpenGL 3.3 core context, then makes it current
 //! without a surface (`EGL_KHR_surfaceless_context` / GLX 1.4 with
-//! `GLX_ARB_create_context`).
+//! `GLX_ARB_create_context`). Windows needs a window for that: a hidden one.
 
+#[cfg(unix)]
 use std::ffi::CStr;
+#[cfg(unix)]
 use std::ptr::NonNull;
 use std::sync::Arc;
 
+#[cfg(unix)]
 use glutin::context::{NotCurrentContext, PossiblyCurrentContext};
-use glutin::display::{Display, DisplayApiPreference, GlDisplay};
-use raw_window_handle::{HasDisplayHandle, RawDisplayHandle, WaylandDisplayHandle};
+#[cfg(unix)]
+use glutin::display::GlDisplay;
+use glutin::display::{Display, DisplayApiPreference};
+#[cfg(unix)]
+use raw_window_handle::HasDisplayHandle;
+use raw_window_handle::RawDisplayHandle;
+#[cfg(unix)]
+use raw_window_handle::WaylandDisplayHandle;
+#[cfg(unix)]
 use wayland_client::Connection;
 
 use crate::error::PlatformError;
-use crate::gl::{create_context, find_config, GL_REQUIRED};
+#[cfg(unix)]
+use crate::gl::create_context;
+use crate::gl::{find_config, GL_REQUIRED};
 use crate::options::BackendChoice;
 
 /// Create a context on this session's display and call `f` with it current.
@@ -32,12 +44,39 @@ pub fn with_probe_context<R>(
     transparent: bool,
     f: impl FnOnce(&Arc<glow::Context>) -> R,
 ) -> Result<R, PlatformError> {
+    #[cfg(windows)]
+    return match backend {
+        BackendChoice::Auto | BackendChoice::Windows => probe_windows(transparent, f),
+        other => Err(PlatformError::Unsupported(format!("the {other} backend needs Linux"))),
+    };
+    #[cfg(unix)]
     match backend {
         BackendChoice::X11 => probe_x11(transparent, f),
         _ => probe_wayland(transparent, f),
     }
 }
 
+#[cfg(windows)]
+fn probe_windows<R>(transparent: bool, f: impl FnOnce(&Arc<glow::Context>) -> R) -> Result<R, PlatformError> {
+    use crate::gl::GlTarget;
+    use crate::types::Size;
+    let window = crate::native::HiddenWindow::new("STATIC")?;
+    let drawn = crate::native::HiddenWindow::new("STATIC")?;
+    let raw = RawDisplayHandle::Windows(raw_window_handle::WindowsDisplayHandle::new());
+    // SAFETY: both windows outlive everything made from them below.
+    let display = unsafe { Display::new(raw, DisplayApiPreference::Wgl(Some(window.raw()?))) }
+        .map_err(PlatformError::gl)?;
+    let config = find_config(&display, transparent)
+        .or_else(|| find_config(&display, false))
+        .ok_or_else(|| PlatformError::Gl(format!("no usable GL config: {GL_REQUIRED}")))?;
+    // SAFETY: as above. The context is current from here on.
+    let target = unsafe { GlTarget::new(&display, &config, drawn.raw()?, Size::new(16, 16)) }?;
+    let out = f(target.gl());
+    drop(target);
+    Ok(out)
+}
+
+#[cfg(unix)]
 fn probe_wayland<R>(transparent: bool, f: impl FnOnce(&Arc<glow::Context>) -> R) -> Result<R, PlatformError> {
     let conn = Connection::connect_to_env().map_err(PlatformError::wayland)?;
     let ptr = NonNull::new(conn.backend().display_ptr().cast())
@@ -52,6 +91,7 @@ fn probe_wayland<R>(transparent: bool, f: impl FnOnce(&Arc<glow::Context>) -> R)
     out
 }
 
+#[cfg(unix)]
 fn probe_x11<R>(transparent: bool, f: impl FnOnce(&Arc<glow::Context>) -> R) -> Result<R, PlatformError> {
     use winit::platform::x11::{register_xlib_error_hook, EventLoopBuilderExtX11};
     let event_loop =
@@ -80,6 +120,7 @@ fn probe_x11<R>(transparent: bool, f: impl FnOnce(&Arc<glow::Context>) -> R) -> 
     out
 }
 
+#[cfg(unix)]
 fn with_context<R>(
     display: &Display,
     transparent: bool,

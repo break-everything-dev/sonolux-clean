@@ -1,0 +1,2 @@
+# The same files on every system: Windows would otherwise get CRLF line ends.
+* text=auto eol=lf

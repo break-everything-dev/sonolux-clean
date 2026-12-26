@@ -23,6 +23,8 @@ pub enum BackendChoice {
     /// Native Wayland through winit (window / full-screen only; desktop mode
     /// is refused because there is no layer-shell).
     Wayland,
+    /// The Windows desktop, through winit (the only choice there).
+    Windows,
 }
 
 impl fmt::Display for BackendChoice {
@@ -32,6 +34,7 @@ impl fmt::Display for BackendChoice {
             Self::LayerShell => "layer-shell",
             Self::X11 => "x11",
             Self::Wayland => "wayland",
+            Self::Windows => "windows",
         })
     }
 }
@@ -44,7 +47,10 @@ impl FromStr for BackendChoice {
             "layer-shell" | "layershell" | "wlr" | "wayland-layer-shell" => Ok(Self::LayerShell),
             "x11" | "xwayland" | "xorg" => Ok(Self::X11),
             "wayland" | "winit-wayland" => Ok(Self::Wayland),
-            other => Err(format!("unknown backend {other:?}: use auto, layer-shell, x11 or wayland")),
+            "windows" => Ok(Self::Windows),
+            other => {
+                Err(format!("unknown backend {other:?}: use auto, layer-shell, x11, wayland or windows"))
+            }
         }
     }
 }
@@ -119,7 +125,7 @@ pub struct PlatformOptions {
     pub cursor_hide_delay: Duration,
     /// Maximum delay between the two clicks of a double-click.
     pub double_click_time: Duration,
-    /// X11 only: watch the active window and report
+    /// X11 and Windows: watch the active window and report
     /// [`crate::AppHandler::occlusion_changed`] when a full-screen
     /// application covers a desktop surface's monitor.
     pub watch_fullscreen_apps: bool,
@@ -167,7 +173,8 @@ impl PlatformOptions {
         }
     }
 
-    /// Time between frames at the fps cap.
+    /// Time between frames at the fps cap (the Wayland backend's own loop).
+    #[cfg(any(unix, test))]
     pub(crate) fn frame_interval(&self) -> Duration {
         Duration::from_secs_f64(1.0 / f64::from(self.fps.max(1)))
     }
@@ -222,8 +229,13 @@ mod tests {
         assert_eq!("xwayland".parse::<BackendChoice>().unwrap(), BackendChoice::X11);
         assert_eq!("wayland".parse::<BackendChoice>().unwrap(), BackendChoice::Wayland);
         assert!("dx12".parse::<BackendChoice>().is_err());
-        for b in [BackendChoice::Auto, BackendChoice::LayerShell, BackendChoice::X11, BackendChoice::Wayland]
-        {
+        for b in [
+            BackendChoice::Auto,
+            BackendChoice::LayerShell,
+            BackendChoice::X11,
+            BackendChoice::Wayland,
+            BackendChoice::Windows,
+        ] {
             assert_eq!(b.to_string().parse::<BackendChoice>().unwrap(), b);
         }
     }

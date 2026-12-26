@@ -2,10 +2,12 @@
 
 use std::fmt;
 
+#[cfg(unix)]
 use smithay_client_toolkit::reexports::calloop::channel::Sender as CalloopSender;
 use winit::event_loop::EventLoopProxy;
 
 use crate::error::PlatformError;
+use crate::native::outputs::Monitor;
 use crate::spec::{Rect, SurfaceSpec};
 use crate::types::SurfaceId;
 
@@ -24,14 +26,15 @@ pub(crate) enum Command<E> {
 /// Events produced by helper threads of a backend.
 #[derive(Debug)]
 pub(crate) enum Internal {
-    /// X11: the active window is full-screen and covers this rectangle
-    /// (root pixels), or `None`.
-    X11ActiveFullscreen(Option<Rect>),
-    /// X11: RandR reported a change; the new monitor list.
-    X11Outputs(Vec<crate::x11::outputs::X11Monitor>),
+    /// X11 and Windows: the active window is full-screen and covers this
+    /// rectangle (pixels of the whole desktop), or `None`.
+    ActiveFullscreen(Option<Rect>),
+    /// X11 and Windows: monitors changed; the new list.
+    Outputs(Vec<Monitor>),
 }
 
 enum Sink<E: Send + 'static> {
+    #[cfg(unix)]
     Calloop(CalloopSender<Command<E>>),
     Winit(EventLoopProxy<Command<E>>),
 }
@@ -46,6 +49,7 @@ pub struct PlatformProxy<E: Send + 'static> {
 impl<E: Send + 'static> Clone for PlatformProxy<E> {
     fn clone(&self) -> Self {
         let sink = match &self.sink {
+            #[cfg(unix)]
             Sink::Calloop(s) => Sink::Calloop(s.clone()),
             Sink::Winit(p) => Sink::Winit(p.clone()),
         };
@@ -56,6 +60,7 @@ impl<E: Send + 'static> Clone for PlatformProxy<E> {
 impl<E: Send + 'static> fmt::Debug for PlatformProxy<E> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let kind = match self.sink {
+            #[cfg(unix)]
             Sink::Calloop(_) => "wayland",
             Sink::Winit(_) => "winit",
         };
@@ -64,6 +69,7 @@ impl<E: Send + 'static> fmt::Debug for PlatformProxy<E> {
 }
 
 impl<E: Send + 'static> PlatformProxy<E> {
+    #[cfg(unix)]
     pub(crate) fn calloop(sender: CalloopSender<Command<E>>) -> Self {
         Self { sink: Sink::Calloop(sender) }
     }
@@ -74,6 +80,7 @@ impl<E: Send + 'static> PlatformProxy<E> {
 
     pub(crate) fn send(&self, cmd: Command<E>) -> Result<(), PlatformError> {
         match &self.sink {
+            #[cfg(unix)]
             Sink::Calloop(s) => s.send(cmd).map_err(|_| PlatformError::LoopClosed),
             Sink::Winit(p) => p.send_event(cmd).map_err(|_| PlatformError::LoopClosed),
         }

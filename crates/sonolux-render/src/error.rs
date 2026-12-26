@@ -44,9 +44,10 @@ pub enum RenderError {
     /// An OpenGL object could not be created or the driver reported an error.
     #[error("OpenGL: {0}")]
     Gl(String),
-    /// Headless EGL setup failed.
-    #[error("headless EGL: {0}")]
-    Egl(String),
+    /// No OpenGL context could be made without a window.
+    #[cfg_attr(unix, error("headless EGL: {0}"))]
+    #[cfg_attr(not(unix), error("headless OpenGL: {0}"))]
+    Context(String),
     /// Reading or writing a file failed.
     #[error("{path}: {message}")]
     Io {

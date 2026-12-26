@@ -10,9 +10,15 @@
 //! control socket: its descriptor and lock are inherited ([`IPC_FDS_VAR`]),
 //! so a client that connects during the restart waits a moment for its
 //! answer instead of finding no daemon.
+//!
+//! Windows cannot replace a process: there a new one starts and this one
+//! ends. The new one has another process id and opens its own socket.
 
+#[cfg(unix)]
 use std::os::fd::{AsRawFd, OwnedFd, RawFd};
+#[cfg(unix)]
 use std::os::unix::process::CommandExt;
+use std::path::PathBuf;
 use std::process::Command;
 
 use serde::{Deserialize, Serialize};
@@ -26,14 +32,34 @@ use crate::graphics::GraphicsState;
 pub const ENV_VAR: &str = "SONOLUX_RESTART";
 
 /// Carries the inherited control socket and lock descriptors (`"LISTEN,LOCK"`).
+#[cfg(unix)]
 pub const IPC_FDS_VAR: &str = "SONOLUX_IPC_FDS";
 
 /// The running binary, even if its file was replaced or removed by an
 /// upgrade meanwhile (the snapshot format is that binary's).
-pub const SELF_EXE: &str = "/proc/self/exe";
+#[cfg(unix)]
+pub fn self_exe() -> PathBuf {
+    "/proc/self/exe".into()
+}
+
+/// The running program (Windows does not let anyone replace it meanwhile).
+#[cfg(windows)]
+pub fn self_exe() -> PathBuf {
+    std::env::current_exe().unwrap_or_else(|_| "sonolux.exe".into())
+}
 
 /// Inherited control socket and lock: (listening socket, lock file).
+#[cfg(unix)]
 pub type IpcFds = (RawFd, RawFd);
+/// Nothing is inherited on Windows, so there is no such value.
+#[cfg(windows)]
+pub type IpcFds = std::convert::Infallible;
+
+/// The same two, owned, on their way to the next image.
+#[cfg(unix)]
+pub type IpcHandles = (OwnedFd, OwnedFd);
+#[cfg(windows)]
+pub type IpcHandles = std::convert::Infallible;
 
 /// What survives a restart.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -51,10 +77,14 @@ pub struct Handoff {
 /// environment (start-up, before any thread exists). A malformed handoff is
 /// ignored (the process starts fresh); descriptors that are not open are too.
 pub fn take_from_env() -> (Option<Handoff>, Option<IpcFds>) {
+    #[cfg(windows)]
+    let fds = None;
+    #[cfg(unix)]
     let fds = std::env::var(IPC_FDS_VAR)
         .ok()
         .and_then(|v| parse_fds(&v))
         .filter(|(a, b)| is_open(*a) && is_open(*b));
+    #[cfg(unix)]
     std::env::remove_var(IPC_FDS_VAR);
     let Ok(json) = std::env::var(ENV_VAR) else { return (None, fds) };
     std::env::remove_var(ENV_VAR);
@@ -67,12 +97,14 @@ pub fn take_from_env() -> (Option<Handoff>, Option<IpcFds>) {
     }
 }
 
+#[cfg(unix)]
 fn parse_fds(value: &str) -> Option<IpcFds> {
     let (a, b) = value.split_once(',')?;
     let (a, b) = (a.trim().parse().ok()?, b.trim().parse().ok()?);
     (a > 2 && b > 2 && a != b).then_some((a, b))
 }
 
+#[cfg(unix)]
 fn is_open(fd: RawFd) -> bool {
     // SAFETY: F_GETFD only queries the descriptor's flags.
     unsafe { libc::fcntl(fd, libc::F_GETFD) != -1 }
@@ -84,15 +116,18 @@ fn is_open(fd: RawFd) -> bool {
 /// The new image starts with the OpenGL environment of the mode it will run
 /// in (start-up would set it too, but this way nothing in the new process
 /// ever sees the old one).
-pub fn exec(handoff: &Handoff, ipc: Option<(OwnedFd, OwnedFd)>) -> anyhow::Error {
+pub fn exec(handoff: &Handoff, ipc: Option<IpcHandles>) -> anyhow::Error {
     let json = match serde_json::to_string(handoff) {
         Ok(json) => json,
         Err(e) => return anyhow::anyhow!("cannot restart Sonolux: {e}"),
     };
     let mut args = std::env::args_os();
+    #[cfg_attr(windows, allow(unused_variables))]
     let arg0 = args.next().unwrap_or_else(|| "sonolux".into());
-    let mut cmd = Command::new(SELF_EXE);
-    cmd.arg0(arg0).args(args).env(ENV_VAR, json);
+    let mut cmd = Command::new(self_exe());
+    #[cfg(unix)]
+    cmd.arg0(arg0);
+    cmd.args(args).env(ENV_VAR, json);
     let get = |k: &str| std::env::var(k).ok();
     let changes = match handoff.graphics.active {
         GpuMode::Software => graphics::software_env_changes(get, graphics::mesa_egl_vendor_file().as_deref()),
@@ -104,6 +139,21 @@ pub fn exec(handoff: &Handoff, ipc: Option<(OwnedFd, OwnedFd)>) -> anyhow::Error
             None => cmd.env_remove(key),
         };
     }
+    #[cfg(windows)]
+    {
+        let _: Option<IpcHandles> = ipc;
+        match cmd.spawn() {
+            Ok(_) => std::process::exit(0),
+            Err(e) => anyhow::anyhow!("cannot restart Sonolux: {e}"),
+        }
+    }
+    #[cfg(unix)]
+    exec_in_place(cmd, ipc)
+}
+
+/// Become `cmd`, which inherits the control socket.
+#[cfg(unix)]
+fn exec_in_place(mut cmd: Command, ipc: Option<IpcHandles>) -> anyhow::Error {
     cmd.env_remove(IPC_FDS_VAR);
     if let Some((listener, lock)) = &ipc {
         for fd in [listener.as_raw_fd(), lock.as_raw_fd()] {
@@ -156,6 +206,7 @@ mod tests {
         assert_eq!(serde_json::from_str::<Handoff>(&json).unwrap(), handoff);
     }
 
+    #[cfg(unix)]
     #[test]
     fn inherited_descriptors_are_checked() {
         assert_eq!(parse_fds("7,9"), Some((7, 9)));

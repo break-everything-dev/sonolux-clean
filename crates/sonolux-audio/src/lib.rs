@@ -115,8 +115,9 @@ pub fn available_backends() -> Vec<BackendInfo> {
     };
     #[allow(unused_variables)] // only used when a backend feature is disabled
     let not_compiled = || Err::<String, String>("not compiled into this build".into());
-    let fifo = sonolux_core::config::AudioConfig::default().fifo_path;
+    #[cfg(unix)]
     let fifo_state = {
+        let fifo = sonolux_core::config::AudioConfig::default().fifo_path;
         use std::os::unix::fs::FileTypeExt;
         match std::fs::metadata(&fifo) {
             Ok(m) if m.file_type().is_fifo() => Ok(format!("{} exists", fifo.display())),
@@ -125,14 +126,18 @@ pub fn available_backends() -> Vec<BackendInfo> {
         }
     };
     vec![
-        #[cfg(feature = "pipewire")]
+        // Only the ones this system can have.
+        #[cfg(windows)]
+        info(AudioBackendKind::Wasapi, true, capture::wasapi::probe()),
+        #[cfg(all(unix, feature = "pipewire"))]
         info(AudioBackendKind::Pipewire, true, capture::pipewire::probe()),
-        #[cfg(not(feature = "pipewire"))]
+        #[cfg(all(unix, not(feature = "pipewire")))]
         info(AudioBackendKind::Pipewire, false, not_compiled()),
-        #[cfg(feature = "pulse")]
+        #[cfg(all(unix, feature = "pulse"))]
         info(AudioBackendKind::Pulse, true, capture::pulse::probe()),
-        #[cfg(not(feature = "pulse"))]
+        #[cfg(all(unix, not(feature = "pulse")))]
         info(AudioBackendKind::Pulse, false, not_compiled()),
+        #[cfg(unix)]
         info(AudioBackendKind::Fifo, true, fifo_state),
         #[cfg(feature = "file")]
         info(AudioBackendKind::File, true, Ok("WAV, FLAC, MP3, Ogg Vorbis".into())),
@@ -157,16 +162,22 @@ pub struct SourceInfo {
 }
 
 /// Sources the sound server offers, best effort: PulseAudio introspection
-/// (works on PipeWire through pipewire-pulse), else the PipeWire registry.
+/// (works on PipeWire through pipewire-pulse), else the PipeWire registry;
+/// the outputs and inputs of Windows.
 pub fn list_sources() -> Result<Vec<SourceInfo>, AudioError> {
     #[allow(unused_mut)]
     let mut errors: Vec<String> = Vec::new();
-    #[cfg(feature = "pulse")]
+    #[cfg(windows)]
+    match capture::wasapi::list_sources() {
+        Ok(list) => return Ok(list),
+        Err(e) => errors.push(format!("wasapi: {e}")),
+    }
+    #[cfg(all(unix, feature = "pulse"))]
     match capture::pulse::list_sources() {
         Ok(list) => return Ok(list),
         Err(e) => errors.push(format!("pulse: {e}")),
     }
-    #[cfg(feature = "pipewire")]
+    #[cfg(all(unix, feature = "pipewire"))]
     match capture::pipewire::list_sources() {
         Ok(list) => return Ok(list),
         Err(e) => errors.push(format!("pipewire: {e}")),

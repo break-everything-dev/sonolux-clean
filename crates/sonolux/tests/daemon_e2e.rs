@@ -6,7 +6,7 @@
 #![allow(clippy::unwrap_used)] // test helpers: a panic is the right failure
 
 use std::io::{BufRead, BufReader};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Child, Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
@@ -180,8 +180,11 @@ fn control_commands_against_a_headless_daemon() {
     assert!(String::from_utf8_lossy(&out.stderr).contains("sonolux daemon"));
 
     let mut daemon = sb.start_daemon();
-    let mode = std::fs::metadata(sb.socket.parent().unwrap()).unwrap();
-    assert_eq!(std::os::unix::fs::PermissionsExt::mode(&mode.permissions()) & 0o777, 0o700);
+    #[cfg(unix)]
+    {
+        let mode = std::fs::metadata(sb.socket.parent().unwrap()).unwrap();
+        assert_eq!(std::os::unix::fs::PermissionsExt::mode(&mode.permissions()) & 0o777, 0o700);
+    }
 
     // A second daemon refuses to start.
     let second = sb.run(&["daemon", "--headless"]);
@@ -291,6 +294,7 @@ fn control_commands_against_a_headless_daemon() {
     assert_eq!(sb.run(&["status"]).status.code(), Some(3));
 }
 
+#[cfg(unix)]
 #[test]
 fn sigterm_shuts_down_gracefully_and_stale_sockets_are_replaced() {
     let sb = Sandbox::new("signals");
@@ -308,7 +312,7 @@ fn sigterm_shuts_down_gracefully_and_stale_sockets_are_replaced() {
     let pid = daemon.id().to_string();
     assert!(Command::new("kill").args(["-INT", &pid]).status().unwrap().success());
     assert!(wait_exit(&mut daemon).success());
-    assert!(!Path::new(&sb.socket).exists());
+    assert!(!sb.socket.exists());
 }
 
 #[test]

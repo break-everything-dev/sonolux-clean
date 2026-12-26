@@ -353,13 +353,15 @@ pub fn check_instance_name(name: &str) -> Result<(), String> {
 #[serde(rename_all = "kebab-case")]
 pub enum AudioBackendKind {
     /// Native PipeWire if available, else PulseAudio (which also works on
-    /// PipeWire systems through pipewire-pulse).
+    /// PipeWire systems through pipewire-pulse). On Windows: `wasapi`.
     #[default]
     Auto,
     /// PulseAudio protocol (PulseAudio or pipewire-pulse).
     Pulse,
     /// Native PipeWire.
     Pipewire,
+    /// What Windows is playing (WASAPI loopback; Windows only).
+    Wasapi,
     /// Raw PCM from a named pipe (e.g. MPD's fifo output).
     Fifo,
     /// Decode an audio file (used by `sonolux render` and tests).
@@ -1098,6 +1100,7 @@ mod tests {
         assert_eq!(Config::from_toml(&text).unwrap(), cfg);
     }
 
+    #[cfg(unix)]
     #[test]
     fn save_keeps_comments_and_follows_symlinks() {
         use std::os::unix::fs::PermissionsExt;

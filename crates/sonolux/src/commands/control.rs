@@ -26,7 +26,11 @@ pub fn not_running_message(path: &Path) -> String {
     } else {
         format!("no socket at {}", path.display())
     };
-    match super::login::not_running_hint() {
+    #[cfg(windows)]
+    let hint: Option<String> = None;
+    #[cfg(unix)]
+    let hint = super::login::not_running_hint();
+    match hint {
         Some(hint) => format!("the Sonolux daemon is not running ({what}).\n{hint}"),
         None => format!(
             "the Sonolux daemon is not running ({what}).\n\

@@ -1,6 +1,8 @@
 //! End-to-end with real surfaces: `sonolux run --mode window` on a private
 //! Xvfb display (software GL), controlled over IPC. Skipped when Xvfb is not
 //! installed.
+
+#![cfg(unix)]
 #![allow(clippy::unwrap_used)] // test helpers: a panic is the right failure
 
 use std::io::{BufRead, BufReader};

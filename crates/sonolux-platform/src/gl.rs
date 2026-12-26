@@ -22,15 +22,18 @@ use crate::types::{GlApi, Size};
 /// Configs usable for a surface: transparent ones need an alpha channel that
 /// the window system composites (32-bit ARGB visual on X11).
 pub(crate) fn find_config(display: &Display, transparent: bool) -> Option<Config> {
+    // Windows composites every window that has an alpha channel (and asks for
+    // it); its "transparency" attribute is about something else.
+    let by_alpha = cfg!(windows);
     let template = ConfigTemplateBuilder::new()
         .with_alpha_size(if transparent { 8 } else { 0 })
-        .with_transparency(transparent)
+        .with_transparency(transparent && !by_alpha)
         .build();
     // SAFETY: `find_configs` is unsafe only because the display must be valid,
     // which the caller guarantees by owning it.
     let configs = unsafe { display.find_configs(template) }.ok()?;
     configs
-        .filter(|c| !transparent || c.supports_transparency().unwrap_or(false))
+        .filter(|c| !transparent || by_alpha || c.supports_transparency().unwrap_or(false))
         // The renderer needs desktop OpenGL 3.3 core (see `create_context`).
         .filter(|c| c.api().contains(ConfigApi::OPENGL))
         .min_by_key(|c| config_rank(c, transparent))

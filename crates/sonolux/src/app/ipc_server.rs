@@ -8,9 +8,10 @@
 
 use std::fs::File;
 use std::io::{BufReader, ErrorKind as IoErrorKind, Write};
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
+#[cfg(unix)]
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+#[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
-use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{sync_channel, Receiver};
@@ -21,11 +22,13 @@ use std::time::Duration;
 use anyhow::{bail, Context, Result};
 use sonolux_core::ipc::{
     is_trusted_uid, peer_uid, ClientMessage, ErrorKind, IpcError, LineReader, Request, Response,
-    ServerMessage, PROTOCOL_VERSION,
+    ServerMessage, UnixListener, UnixStream, PROTOCOL_VERSION,
 };
+#[cfg(unix)]
 use sonolux_core::paths::current_uid;
 
 use super::events::{encode, EventBus, Line};
+use super::restart::{IpcFds, IpcHandles};
 
 /// Handles one request on behalf of a connection; called on connection
 /// threads, so it must forward to the main loop and wait for the reply.
@@ -66,6 +69,7 @@ pub fn probe(path: &Path) -> SocketState {
 }
 
 /// The socket directory is not safe to use.
+#[cfg(unix)]
 #[derive(Debug, thiserror::Error)]
 #[error("refusing to use the socket directory {}: {reason}.\n{hint}", .dir.display())]
 pub struct UnsafeSocketDir {
@@ -77,9 +81,20 @@ pub struct UnsafeSocketDir {
     pub hint: &'static str,
 }
 
+#[cfg(unix)]
 const DIR_HINT: &str =
     "Remove it if it is not yours, or point XDG_RUNTIME_DIR (or --socket / SONOLUX_SOCKET) \
                         somewhere private, such as /run/user/$UID.";
+
+/// Make sure the socket's directory exists. `%LOCALAPPDATA%`, where it is
+/// by default, is private to the user; Windows keeps it so.
+#[cfg(windows)]
+pub fn prepare_socket_dir(path: &Path) -> Result<()> {
+    let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) else {
+        return Ok(());
+    };
+    std::fs::create_dir_all(dir).with_context(|| format!("cannot create {}", dir.display()))
+}
 
 /// Make sure the socket's directory is safe, like ssh-agent and tmux do:
 ///
@@ -89,6 +104,7 @@ const DIR_HINT: &str =
 ///   to 0700 if needed. One owned by someone else (squatted) is refused.
 /// * For a custom `--socket` path, the directory must be owned by us or root,
 ///   and if others may write to it, it must be sticky (like `/tmp`).
+#[cfg(unix)]
 pub fn prepare_socket_dir(path: &Path) -> Result<()> {
     let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) else {
         return Ok(());
@@ -115,6 +131,7 @@ pub fn prepare_socket_dir(path: &Path) -> Result<()> {
 }
 
 /// The ownership and mode rules of [`prepare_socket_dir`] (pure, for tests).
+#[cfg(unix)]
 fn check_socket_dir(
     dir: &Path,
     meta: &std::fs::Metadata,
@@ -162,7 +179,8 @@ impl BoundSocket {
     /// # Safety
     /// `listener` must be the inherited listening socket and `lock` its lock
     /// file, open in this process and used by nothing else.
-    pub unsafe fn adopt((listener, lock): (RawFd, RawFd)) -> Self {
+    #[cfg(unix)]
+    pub unsafe fn adopt((listener, lock): IpcFds) -> Self {
         for fd in [listener, lock] {
             // SAFETY: fcntl on a descriptor this process owns; close it on the
             // next exec again.
@@ -171,6 +189,15 @@ impl BoundSocket {
         // SAFETY: forwarded from this function's contract.
         unsafe { Self { listener: UnixListener::from_raw_fd(listener), lock: File::from_raw_fd(lock) } }
     }
+
+    /// Nothing is handed over on Windows, so this is never called.
+    ///
+    /// # Safety
+    /// None needed.
+    #[cfg(windows)]
+    pub unsafe fn adopt(fds: IpcFds) -> Self {
+        match fds {}
+    }
 }
 
 /// Take the start-up lock next to the socket (`<socket>.lock`), without waiting.
@@ -178,19 +205,26 @@ fn lock_socket(path: &Path) -> Result<File> {
     let mut name = path.as_os_str().to_owned();
     name.push(".lock");
     let lock_path = PathBuf::from(name);
-    let file = std::fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .mode(0o600)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true).write(true).create(true).truncate(false);
+    #[cfg(unix)]
+    options.mode(0o600).custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC);
+    let file = options
         .open(&lock_path)
         .with_context(|| format!("cannot open the lock file {}", lock_path.display()))?;
-    // SAFETY: flock on a file descriptor we own; it has no memory effects.
-    let rc = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
-    if rc != 0 {
-        let err = std::io::Error::last_os_error();
+    #[cfg(windows)]
+    let result = file.try_lock().map_err(std::io::Error::from);
+    #[cfg(unix)]
+    let result = {
+        // SAFETY: flock on a file descriptor we own; it has no memory effects.
+        let rc = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
+        if rc == 0 {
+            Ok(())
+        } else {
+            Err(std::io::Error::last_os_error())
+        }
+    };
+    if let Err(err) = result {
         if err.kind() == IoErrorKind::WouldBlock {
             bail!(AlreadyRunning(path.to_owned()));
         }
@@ -210,8 +244,10 @@ pub fn bind(path: &Path) -> Result<BoundSocket> {
             bail!("refusing to use {}: another user (uid {uid}) is listening on it", path.display())
         }
         SocketState::Stale => {
+            #[cfg(unix)]
             let meta = std::fs::symlink_metadata(path)
                 .with_context(|| format!("cannot inspect {}", path.display()))?;
+            #[cfg(unix)]
             if meta.uid() != current_uid() {
                 bail!(
                     "refusing to remove {}: it belongs to another user (uid {})",
@@ -230,6 +266,7 @@ pub fn bind(path: &Path) -> Result<BoundSocket> {
     // Only we may connect (connecting needs write permission on the socket).
     // In a private directory this is belt and braces; for a custom path in a
     // shared directory it matters, so a failure is fatal.
+    #[cfg(unix)]
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
         .with_context(|| format!("cannot restrict permissions of {}", path.display()))?;
     Ok(BoundSocket { listener, lock })
@@ -320,10 +357,19 @@ impl IpcServer {
     /// Stop serving but keep the socket and its lock, for the next image of
     /// this process (an in-place restart): clients that connect meanwhile
     /// wait in the listen backlog instead of finding no daemon.
-    pub fn hand_over(&mut self) -> Option<(OwnedFd, OwnedFd)> {
+    #[cfg(unix)]
+    pub fn hand_over(&mut self) -> Option<IpcHandles> {
         let listener = self.stop_serving()?;
         let lock = self.lock.take()?;
         Some((OwnedFd::from(listener), OwnedFd::from(lock)))
+    }
+
+    /// Stop serving and free the socket: on Windows the next process opens
+    /// its own.
+    #[cfg(windows)]
+    pub fn hand_over(&mut self) -> Option<IpcHandles> {
+        self.shutdown();
+        None
     }
 
     /// Stop accepting, let connections flush, remove the socket.
@@ -557,8 +603,11 @@ mod tests {
         let path = temp_socket("basic");
         assert_eq!(probe(&path), SocketState::Free);
         let listener = bind(&path).unwrap();
-        let mode = std::fs::metadata(path.parent().unwrap()).unwrap().permissions().mode();
-        assert_eq!(mode & 0o777, 0o700);
+        #[cfg(unix)]
+        {
+            let mode = std::fs::metadata(path.parent().unwrap()).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o700);
+        }
         let bus = EventBus::new();
         let mut server = IpcServer::start(listener, path.clone(), bus.clone(), echo_dispatch()).unwrap();
         assert_eq!(probe(&path), SocketState::Live);
@@ -666,6 +715,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn socket_directories_must_be_private() {
         let base = std::env::temp_dir().join(format!("sonolux-srv-dirs-{}", std::process::id()));

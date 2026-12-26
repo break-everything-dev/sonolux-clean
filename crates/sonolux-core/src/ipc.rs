@@ -11,11 +11,17 @@
 
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Write};
+#[cfg(unix)]
 use std::os::fd::AsRawFd;
-use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
+
+/// Local stream sockets. Windows 10 and later have the same kind.
+#[cfg(unix)]
+pub use std::os::unix::net::{UnixListener, UnixStream};
+#[cfg(windows)]
+pub use uds_windows::{UnixListener, UnixStream};
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -788,6 +794,7 @@ impl<R: BufRead> LineReader<R> {
 }
 
 /// The user id of the process at the other end of a Unix socket (`SO_PEERCRED`).
+#[cfg(unix)]
 pub fn peer_uid(stream: &UnixStream) -> std::io::Result<u32> {
     let mut cred = libc::ucred { pid: 0, uid: 0, gid: 0 };
     let mut len = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
@@ -807,6 +814,14 @@ pub fn peer_uid(stream: &UnixStream) -> std::io::Result<u32> {
     } else {
         Err(std::io::Error::last_os_error())
     }
+}
+
+/// Windows does not say who is at the other end. It checks the permissions of
+/// the socket's file on connecting instead, and that file is in a folder only
+/// this user can open ([`crate::paths::runtime_dir`]).
+#[cfg(windows)]
+pub fn peer_uid(_stream: &UnixStream) -> std::io::Result<u32> {
+    Ok(crate::paths::current_uid())
 }
 
 /// Whether a peer with user id `uid` may be trusted: ourselves, or root.
@@ -1104,7 +1119,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("s.sock");
         let _ = std::fs::remove_file(&path);
-        let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
+        let listener = UnixListener::bind(&path).unwrap();
         let server = std::thread::spawn(move || {
             let (stream, _) = listener.accept().unwrap();
             let mut reader = BufReader::new(stream.try_clone().unwrap());
@@ -1129,7 +1144,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("s.sock");
         let _ = std::fs::remove_file(&path);
-        let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
+        let listener = UnixListener::bind(&path).unwrap();
         let answer = |stream: &UnixStream, response: Option<Response>| {
             let msg: ClientMessage = read_message(&mut BufReader::new(stream)).unwrap().unwrap();
             if let Some(r) = response {
@@ -1167,7 +1182,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("s.sock");
         let _ = std::fs::remove_file(&path);
-        let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
+        let listener = UnixListener::bind(&path).unwrap();
         let server = std::thread::spawn(move || {
             let (stream, _) = listener.accept().unwrap();
             assert_eq!(peer_uid(&stream).unwrap(), crate::paths::current_uid());

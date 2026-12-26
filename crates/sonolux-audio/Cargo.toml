@@ -24,13 +24,19 @@ file = ["dep:symphonia"]
 sonolux-core.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
-libc = "0.2"
 realfft = "3"
 rtrb = "0.3"
+symphonia = { version = "0.5", optional = true, default-features = false, features = ["wav", "pcm", "flac", "mp3", "ogg", "vorbis"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 libpulse-binding = { version = "2", optional = true }
 libpulse-simple-binding = { version = "2", optional = true }
 pipewire = { version = "0.10", optional = true }
-symphonia = { version = "0.5", optional = true, default-features = false, features = ["wav", "pcm", "flac", "mp3", "ogg", "vorbis"] }
+
+[target.'cfg(windows)'.dependencies]
+# Capture of what Windows plays (MIT).
+wasapi = "0.28"
 
 [lints]
 workspace = true

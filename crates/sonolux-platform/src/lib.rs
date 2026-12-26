@@ -1,10 +1,12 @@
-//! Windowing for Sonolux: surfaces and OpenGL contexts on X11 and Wayland.
+//! Windowing for Sonolux: surfaces and OpenGL contexts on X11, Wayland and
+//! Windows.
 //!
 //! One event loop on the calling thread hosts any number of surfaces:
 //!
 //! * **desktop** surfaces: transparent, click-through, below normal windows
 //!   (Wayland `zwlr_layer_shell_v1` with an empty input region, or an X11
-//!   ARGB window with EWMH "below" hints and an empty XShape input region);
+//!   ARGB window with EWMH "below" hints and an empty XShape input region, or
+//!   a layered window on Windows);
 //! * **window** and **full-screen** surfaces: ordinary toplevels.
 //!
 //! The backend is chosen per session ([`BackendChoice::Auto`], table in
@@ -44,6 +46,7 @@
 //! ```
 #![warn(missing_docs)]
 
+#[cfg(unix)]
 mod env;
 mod error;
 mod gl;
@@ -52,23 +55,40 @@ mod options;
 mod pacing;
 mod probe;
 mod proxy;
+mod session;
 mod spec;
 mod types;
+#[cfg(unix)]
 mod wayland;
+#[cfg(windows)]
+mod windows;
 mod winit_backend;
+#[cfg(unix)]
 mod x11;
 
+/// The system's own window calls, for the winit backend: the same names on
+/// every system.
+#[cfg(windows)]
+use windows as native;
+#[cfg(unix)]
+use x11 as native;
+
+#[cfg(unix)]
 use sonolux_core::config::Mode;
 
-pub use env::{detect_environment, list_outputs, EnvironmentInfo, SessionType};
+#[cfg(unix)]
+pub use env::{detect_environment, list_outputs};
 pub use error::PlatformError;
 pub use handler::{AppHandler, SurfaceContext};
+#[cfg(windows)]
+pub use native::env::{detect_environment, list_outputs};
+pub use native::resolve_x11_window_type;
 pub use options::{BackendChoice, BufferScale, PlatformOptions, X11GlApi};
 pub use probe::with_probe_context;
 pub use proxy::PlatformProxy;
+pub use session::{EnvironmentInfo, SessionType};
 pub use spec::{desktop_rect, Rect, SurfaceSpec, DEFAULT_WINDOW_SIZE};
 pub use types::{DrawResult, GlApi, Key, Size, SurfaceId};
-pub use x11::resolve_x11_window_type;
 
 /// Re-exports so applications need not depend on these crates directly.
 pub use glow;
@@ -82,6 +102,25 @@ pub use sonolux_core::output::OutputInfo;
 /// control to the loop. Must be called from the main thread (winit requires
 /// it on some platforms) and only once per process.
 pub fn run<E, H>(initial: Vec<SurfaceSpec>, opts: PlatformOptions, handler: H) -> Result<(), PlatformError>
+where
+    E: Send + 'static,
+    H: AppHandler<E>,
+{
+    #[cfg(windows)]
+    {
+        if !matches!(opts.backend, BackendChoice::Auto | BackendChoice::Windows) {
+            let wanted = opts.backend;
+            return Err(PlatformError::Unsupported(format!("the {wanted} backend needs Linux")));
+        }
+        winit_backend::run(initial, opts, handler, winit_backend::Flavor::Windows, None)
+    }
+    #[cfg(unix)]
+    run_linux(initial, opts, handler)
+}
+
+/// [`run`] on Linux: pick the backend for the session.
+#[cfg(unix)]
+fn run_linux<E, H>(initial: Vec<SurfaceSpec>, opts: PlatformOptions, handler: H) -> Result<(), PlatformError>
 where
     E: Send + 'static,
     H: AppHandler<E>,

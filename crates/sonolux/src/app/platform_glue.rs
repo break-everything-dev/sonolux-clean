@@ -20,6 +20,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, Result};
 use sonolux_core::config::{BackgroundFit, Config, GpuMode, HiDpi, InstanceConfig, Mode, RenderConfig};
+use sonolux_core::graphics::SOFTWARE_AVAILABLE;
 use sonolux_core::ipc::{ErrorKind, GraphicsStatus, Request, Response};
 use sonolux_core::output::OutputInfo;
 use sonolux_core::palette::Rgb;
@@ -783,7 +784,7 @@ impl Glue {
         if let Some(inst) = instance.as_deref().and_then(|n| self.state.instance_mut(n)) {
             inst.problem = Some(error.clone());
         }
-        if self.gfx.state.active == GpuMode::Auto && !self.gfx.drawn {
+        if self.gfx.state.active == GpuMode::Auto && !self.gfx.drawn && SOFTWARE_AVAILABLE {
             // The GPU path does not work at all: draw on the CPU instead.
             let mut next = self.gfx.state.clone();
             next.active = GpuMode::Software;
@@ -798,7 +799,7 @@ impl Glue {
         // Other surfaces may still draw (another monitor): then this is that
         // surface's problem, not the visualizer's.
         let drawing = !self.surfaces.is_empty();
-        if self.gfx.state.active == GpuMode::Software && !drawing {
+        if (self.gfx.state.active == GpuMode::Software || !SOFTWARE_AVAILABLE) && !drawing {
             // Nothing left to fall back to.
             self.gfx.fatal = Some(error.clone());
         }
@@ -824,7 +825,7 @@ impl Glue {
     fn context_lost(&mut self, reason: &str) {
         let count = self.gfx.state.record_loss();
         let mut next = self.gfx.state.clone();
-        if next.active == GpuMode::Software && count >= MAX_LOSSES {
+        if (next.active == GpuMode::Software || !SOFTWARE_AVAILABLE) && count >= MAX_LOSSES {
             let fatal = format!("the graphics context was lost {count} times in 10 minutes ({reason})");
             tracing::error!("{fatal}; giving up");
             if !self.state.is_daemon() {
@@ -853,7 +854,7 @@ impl Glue {
     /// Follow a changed `render.gpu` (config reload).
     fn check_gpu_setting(&mut self) {
         let wanted = self.state.config().render.gpu;
-        if wanted == self.gfx.requested || self.gfx.restarting {
+        if wanted == self.gfx.requested || self.gfx.restarting || !SOFTWARE_AVAILABLE {
             return;
         }
         self.gfx.requested = wanted;
@@ -1538,7 +1539,9 @@ pub fn run(opts: &LaunchOptions, bus: &EventBus, relay: &Arc<signals::Relay>) ->
     match sonolux_platform::run(Vec::new(), platform_opts, glue) {
         Ok(()) => {}
         // OpenGL could not even be initialised on this display.
-        Err(sonolux_platform::PlatformError::Gl(e)) if opts.graphics.state.active == GpuMode::Auto => {
+        Err(sonolux_platform::PlatformError::Gl(e))
+            if SOFTWARE_AVAILABLE && opts.graphics.state.active == GpuMode::Auto =>
+        {
             tracing::error!("the GPU cannot draw ({e}); switching to software rendering");
             let mut next = opts.graphics.state.clone();
             next.active = GpuMode::Software;

@@ -1,5 +1,6 @@
 //! `sonolux gui`, `sonolux completions`, `sonolux man`.
 
+#[cfg(unix)]
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -9,10 +10,16 @@ use clap::CommandFactory;
 
 use crate::cli::{Cli, GlobalArgs};
 
-/// Replace this process with `sonolux-gui` (looked up next to this binary first).
+#[cfg(windows)]
+#[path = "../windows/dialog.rs"]
+mod dialog;
+
+/// Become `sonolux-gui` (looked up next to this binary first).
 /// `--gpu` is passed on as `SONOLUX_GPU`, which the control panel honours.
 pub fn gui(global: &GlobalArgs, args: &[String]) -> Result<()> {
-    let sibling = std::env::current_exe().ok().and_then(|exe| exe.parent().map(|d| d.join("sonolux-gui")));
+    let sibling = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|d| d.join(format!("sonolux-gui{}", std::env::consts::EXE_SUFFIX))));
     let program = sibling
         .filter(|p| p.is_file())
         .or_else(|| super::find_in_path("sonolux-gui"))
@@ -21,8 +28,12 @@ pub fn gui(global: &GlobalArgs, args: &[String]) -> Result<()> {
     if let Some(gpu) = global.gpu {
         cmd.env("SONOLUX_GPU", gpu.as_str());
     }
-    let err = cmd.args(args).exec();
-    Err(anyhow!(err).context(format!("cannot start {}", program.display())))
+    cmd.args(args);
+    #[cfg(unix)]
+    return Err(anyhow!(cmd.exec()).context(format!("cannot start {}", program.display())));
+    // A window of its own: the console is free again at once.
+    #[cfg(windows)]
+    cmd.spawn().map(|_| ()).with_context(|| format!("cannot start {}", program.display()))
 }
 
 /// Print a completion script for `shell` to stdout.
@@ -61,9 +72,13 @@ fn write_page(cmd: &clap::Command, name: &str, dir: &Path, written: &mut Vec<Pat
 }
 
 /// `sonolux pick-image`: ask the user for a picture with the desktop's own
-/// file chooser (the XDG desktop portal, else zenity or kdialog). Prints its
+/// file chooser (the XDG desktop portal, else zenity or kdialog; the Windows
+/// one). Prints its
 /// path; prints nothing when the user cancels.
 pub fn pick_image(title: &str) -> Result<()> {
+    #[cfg(windows)]
+    let picked = dialog::pick_image(title)?;
+    #[cfg(unix)]
     let picked = match portal_pick_image(title) {
         Ok(picked) => picked,
         Err(portal_error) => {
@@ -79,9 +94,11 @@ pub fn pick_image(title: &str) -> Result<()> {
 }
 
 /// MIME types offered by the file chooser's "Images" filter.
+#[cfg(unix)]
 const IMAGE_TYPES: [&str; 4] = ["image/png", "image/jpeg", "image/webp", "image/jxl"];
 
 /// `org.freedesktop.portal.FileChooser.OpenFile`; `Ok(None)` when cancelled.
+#[cfg(unix)]
 fn portal_pick_image(title: &str) -> Result<Option<PathBuf>> {
     use std::collections::HashMap;
     use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
@@ -136,6 +153,7 @@ fn portal_pick_image(title: &str) -> Result<Option<PathBuf>> {
 }
 
 /// zenity or kdialog; `Ok(None)` when cancelled.
+#[cfg(unix)]
 fn dialog_pick_image(title: &str) -> Result<Option<PathBuf>> {
     let home = std::env::var("HOME").unwrap_or_default();
     let tries: [(&str, Vec<String>); 2] = [

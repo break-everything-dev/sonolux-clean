@@ -5,6 +5,7 @@ use std::sync::Arc;
 use anyhow::{bail, Result};
 use serde::Serialize;
 use sonolux_core::config::{AudioBackendKind, Config, GpuMode};
+use sonolux_core::graphics::SOFTWARE_AVAILABLE;
 use sonolux_core::ipc::{AudioState, Client, GraphicsStatus, Request, Response, StatusInfo};
 use sonolux_core::preset::PresetLibrary;
 use sonolux_platform::{BackendChoice, SessionType};
@@ -92,15 +93,18 @@ fn session(report: &mut Report) -> bool {
             ),
             None,
         ),
+        SessionType::Windows => report.add(S, Level::Ok, "the Windows desktop", None),
         SessionType::Unknown => report.add(
             S,
             Level::Fail,
             "no display found: only `sonolux render` and `sonolux daemon --headless` work",
-            Some(
+            Some(if cfg!(windows) {
+                "run Sonolux as the user who is signed in to the desktop".into()
+            } else {
                 "run Sonolux inside your desktop session; for the systemd service run \
                  `systemctl --user import-environment WAYLAND_DISPLAY DISPLAY`"
-                    .into(),
-            ),
+                    .into()
+            }),
         ),
     }
     if env.session == SessionType::Wayland {
@@ -116,6 +120,8 @@ fn session(report: &mut Report) -> bool {
         );
     }
     match (env.recommended, env.recommended_window) {
+        // Windows has only one.
+        _ if env.session == SessionType::Windows => {}
         (Some(d), Some(w)) => {
             report.add(S, Level::Ok, format!("backend: {d} for the desktop, {w} for windows"), None)
         }
@@ -145,6 +151,9 @@ fn session(report: &mut Report) -> bool {
     has_display
 }
 
+#[cfg(windows)]
+const MESA_FIX: &str = "install the driver of your graphics card (from its maker or Windows Update)";
+#[cfg(unix)]
 const MESA_FIX: &str = "install Mesa's OpenGL drivers (Debian/Ubuntu: libegl-mesa0 libgl1-mesa-dri; \
      Fedora: mesa-dri-drivers mesa-libEGL; Arch: mesa)";
 
@@ -152,6 +161,12 @@ fn graphics(report: &mut Report, boot: &Boot, has_display: bool, daemon: Option<
     const S: &str = "Graphics";
     let requested = boot.requested;
     match requested {
+        GpuMode::Auto if !SOFTWARE_AVAILABLE => report.add(
+            S,
+            Level::Info,
+            "Sonolux draws on the graphics card Windows picks (Settings > System > Display > Graphics)",
+            None,
+        ),
         GpuMode::Auto => {
             report.add(
                 S,
@@ -183,6 +198,9 @@ fn graphics(report: &mut Report, boot: &Boot, has_display: bool, daemon: Option<
                 Some("software rendering is slow: lower render.fps / render.render_scale, or install GPU drivers".into()),
             ),
             (Ok(r), _) => report.add(S, Level::Ok, format!("on screen: OpenGL {} on {}", r.version, r.renderer), None),
+            (Err(e), _) if !SOFTWARE_AVAILABLE => {
+                report.add(S, Level::Fail, format!("cannot draw on screen: {e}"), Some(MESA_FIX.into()))
+            }
             (Err(e), GpuMode::Auto) => match software() {
                 Ok(sw) => report.add(
                     S,
@@ -206,7 +224,7 @@ fn graphics(report: &mut Report, boot: &Boot, has_display: bool, daemon: Option<
         }
     }
     // The fall-back (and the `software` setting) needs Mesa's CPU renderer.
-    if requested == GpuMode::Auto {
+    if requested == GpuMode::Auto && SOFTWARE_AVAILABLE {
         match software() {
             Ok(r) if r.software => report.add(
                 S,
@@ -366,18 +384,21 @@ fn audio(report: &mut Report, daemon: Option<&StatusInfo>, configured: AudioBack
         };
         report.add(S, level, format!("{}: {}", b.name, b.detail), None);
     }
-    let server = backends
-        .iter()
-        .any(|b| b.available && matches!(b.kind, AudioBackendKind::Pipewire | AudioBackendKind::Pulse));
+    let server = backends.iter().any(|b| {
+        use AudioBackendKind::{Pipewire, Pulse, Wasapi};
+        b.available && matches!(b.kind, Pipewire | Pulse | Wasapi)
+    });
     if configured == AudioBackendKind::Auto && !server {
         report.add(
             S,
             Level::Fail,
-            "no PipeWire or PulseAudio server answers",
-            Some(
+            if cfg!(windows) { "no sound output" } else { "no PipeWire or PulseAudio server answers" },
+            Some(if cfg!(windows) {
+                "connect speakers or headphones; Sonolux hears what Windows plays on them".into()
+            } else {
                 "start your sound server, or set audio.backend = \"fifo\" (MPD) or \"synthetic\" to test"
-                    .into(),
-            ),
+                    .into()
+            }),
         );
     }
     match sonolux_audio::list_sources() {
@@ -523,6 +544,22 @@ fn daemon(report: &mut Report, global: &GlobalArgs) -> Option<StatusInfo> {
             Some("start it with `sonolux service enable` (now and at login) or `sonolux daemon`".into()),
         ),
     }
+    login_service(report, global);
+    daemon_status
+}
+
+/// How Sonolux starts at login.
+#[cfg(windows)]
+fn login_service(report: &mut Report, global: &GlobalArgs) {
+    let starts = super::service::collect_status(global).autostart_enabled;
+    let text = if starts { "starts when you sign in" } else { "does not start when you sign in" };
+    report.add("Daemon", Level::Info, text, None);
+}
+
+/// How Sonolux starts at login.
+#[cfg(unix)]
+fn login_service(report: &mut Report, global: &GlobalArgs) {
+    const S: &str = "Daemon";
     let st = super::service::collect_status(global);
     if st.unit_installed {
         report.add(
@@ -564,10 +601,10 @@ fn daemon(report: &mut Report, global: &GlobalArgs) -> Option<StatusInfo> {
     } else if st.autostart_installed {
         report.add(S, Level::Info, "starts at login via XDG autostart", None);
     }
-    daemon_status
 }
 
 /// The KDE Plasma wallpaper: installed, runnable, able to show the stream.
+#[cfg(unix)]
 fn plasma_wallpaper(report: &mut Report) {
     const SECTION: &str = "Plasma wallpaper";
     let id = super::wallpaper::PLASMA_PLUGIN_ID;
@@ -631,6 +668,7 @@ pub fn run(global: &GlobalArgs, boot: &Boot) -> Result<()> {
     let configured = Config::load(&config_path(global)).map(|c| c.audio.backend).unwrap_or_default();
     audio(&mut report, daemon_status.as_ref(), configured);
     config_and_presets(&mut report, global)?;
+    #[cfg(unix)]
     plasma_wallpaper(&mut report);
     report.checks.extend(daemon_report.checks);
     let failed = report.checks.iter().filter(|c| c.level == Level::Fail).count();

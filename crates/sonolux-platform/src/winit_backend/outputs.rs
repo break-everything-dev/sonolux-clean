@@ -7,16 +7,15 @@ use winit::event_loop::ActiveEventLoop;
 use winit::monitor::MonitorHandle;
 
 use super::create::desktop_px_rect;
-use super::{App, Flavor};
+use super::App;
 use crate::handler::AppHandler;
+use crate::native::outputs::{short_name, Monitor};
 use crate::spec::{Rect, SurfaceSpec};
-use crate::x11::outputs::X11Monitor;
-use crate::x11::X11Helper;
 
 impl<E: Send + 'static, H: AppHandler<E>> App<E, H> {
-    /// Current outputs: RandR on X11, winit monitors on Wayland.
+    /// Current outputs: from the helper, or winit's monitors on Wayland.
     pub(super) fn outputs(&self, el: &ActiveEventLoop) -> Vec<OutputInfo> {
-        if self.flavor == Flavor::X11 {
+        if self.flavor.has_helper() {
             return self.monitors.iter().map(|m| m.info.clone()).collect();
         }
         let primary = el.primary_monitor();
@@ -43,12 +42,12 @@ impl<E: Send + 'static, H: AppHandler<E>> App<E, H> {
 
     pub(super) fn find_monitor_handle(el: &ActiveEventLoop, name: Option<&str>) -> Option<MonitorHandle> {
         let name = name?;
-        el.available_monitors().find(|m| m.name().is_some_and(|n| n.eq_ignore_ascii_case(name)))
+        el.available_monitors().find(|m| m.name().is_some_and(|n| short_name(&n).eq_ignore_ascii_case(name)))
     }
 
-    /// The X11 monitor for a desktop spec: by name, then by position (names
+    /// The monitor for a desktop spec: by name, then by position (names
     /// differ between Wayland and XWayland on some compositors), then primary.
-    pub(super) fn pick_monitor(&self, spec: &SurfaceSpec) -> Option<X11Monitor> {
+    pub(super) fn pick_monitor(&self, spec: &SurfaceSpec) -> Option<Monitor> {
         let by_name = spec
             .output
             .as_deref()
@@ -88,7 +87,7 @@ impl<E: Send + 'static, H: AppHandler<E>> App<E, H> {
         }
     }
 
-    pub(super) fn x11_outputs_changed(&mut self, el: &ActiveEventLoop, monitors: Vec<X11Monitor>) {
+    pub(super) fn outputs_changed(&mut self, el: &ActiveEventLoop, monitors: Vec<Monitor>) {
         self.monitors = monitors;
         let mut gone = Vec::new();
         for (id, s) in &mut self.surfaces {
@@ -96,7 +95,8 @@ impl<E: Send + 'static, H: AppHandler<E>> App<E, H> {
             match self.monitors.iter().find(|m| m.info.name == old.info.name) {
                 None => gone.push(*id),
                 Some(new) if new != old => {
-                    let r = desktop_px_rect(&s.spec, new, self.x11.as_ref().and_then(X11Helper::work_area));
+                    let r =
+                        desktop_px_rect(&s.spec, new, self.helper.as_ref().and_then(|h| h.work_area(new)));
                     tracing::info!("{id}: monitor {} changed, moving to {r:?}", new.info.name);
                     // The window was created non-resizable (min = max size
                     // hints), so update the hints or the WM keeps the old size.

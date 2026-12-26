@@ -69,14 +69,18 @@ pub fn expand(source: &str) -> Result<PathBuf, String> {
         if !rest.starts_with('/') {
             return Err(format!("{source} is not a local file"));
         }
+        // file:///C:/Users/me/x.png
+        #[cfg(windows)]
+        let rest = rest.trim_start_matches('/');
         return Ok(PathBuf::from(percent_decode(rest)?));
     }
     if source.contains("://") {
         return Err(format!("{source} is not a local file"));
     }
-    if source == "~" || source.starts_with("~/") {
-        let home = std::env::var_os("HOME").ok_or("HOME is not set")?;
-        return Ok(PathBuf::from(home).join(source.trim_start_matches('~').trim_start_matches('/')));
+    if source == "~" || source.starts_with("~/") || (cfg!(windows) && source.starts_with("~\\")) {
+        let home = sonolux_core::paths::home_dir().ok_or("the home folder is unknown")?;
+        let separators: &[char] = if cfg!(windows) { &['/', '\\'] } else { &['/'] };
+        return Ok(home.join(source.trim_start_matches('~').trim_start_matches(separators)));
     }
     Ok(PathBuf::from(source))
 }
@@ -178,8 +182,16 @@ fn premultiply(data: &mut [u8]) {
     }
 }
 
+/// The wallpaper of Windows.
+#[cfg(windows)]
+pub fn desktop_wallpaper() -> Result<PathBuf, String> {
+    sonolux_core::windows::wallpaper()
+        .ok_or_else(|| "the desktop has a plain colour, not a picture; give an image file instead".into())
+}
+
 /// The wallpaper of the running desktop (KDE Plasma or GNOME and its
 /// relatives: Ubuntu, Budgie, Cinnamon's GNOME schema...).
+#[cfg(unix)]
 pub fn desktop_wallpaper() -> Result<PathBuf, String> {
     let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default().to_ascii_lowercase();
     let kde_first = desktop.split(':').any(|d| d == "kde");
@@ -199,6 +211,7 @@ pub fn desktop_wallpaper() -> Result<PathBuf, String> {
 }
 
 /// Plasma keeps each desktop's wallpaper in its applets file.
+#[cfg(unix)]
 fn kde_wallpaper() -> Result<PathBuf, String> {
     let config = std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
@@ -222,6 +235,7 @@ fn kde_wallpaper() -> Result<PathBuf, String> {
 
 /// The `Image=` of the image wallpaper of the desktop on the first screen
 /// (or of any desktop when none says which screen it is on).
+#[cfg(any(unix, test))]
 fn kde_image_setting(text: &str) -> Option<String> {
     // [Containments][N] holds `lastScreen=` and `wallpaperplugin=`;
     // [Containments][N][Wallpaper][org.kde.image][General] holds `Image=`.
@@ -282,6 +296,7 @@ fn wallpaper_package_image(dir: &Path) -> Option<PathBuf> {
 
 /// GNOME (and Ubuntu, Budgie...): `org.gnome.desktop.background`, the
 /// dark variant when the desktop prefers dark.
+#[cfg(unix)]
 fn gnome_wallpaper() -> Result<PathBuf, String> {
     let get = |schema: &str, key: &str| -> Option<String> {
         let out = std::process::Command::new("gsettings")
@@ -310,6 +325,7 @@ fn gnome_wallpaper() -> Result<PathBuf, String> {
 }
 
 /// `'text'` (as `gsettings get` prints a string) without the quotes.
+#[cfg(any(unix, test))]
 fn gvariant_string(s: &str) -> Option<String> {
     let s = s.trim();
     let inner = s.strip_prefix('\'').and_then(|s| s.strip_suffix('\''))?;
@@ -317,6 +333,7 @@ fn gvariant_string(s: &str) -> Option<String> {
 }
 
 /// The first existing image of a GNOME slideshow or day/night XML file.
+#[cfg(any(unix, test))]
 fn slideshow_image(xml: &str) -> Option<PathBuf> {
     let mut rest = xml;
     while let Some(start) = rest.find('>') {

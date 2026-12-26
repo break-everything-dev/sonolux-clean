@@ -1,7 +1,10 @@
 //! `sonolux run` and `sonolux daemon`.
 
 use std::fs::OpenOptions;
+#[cfg(unix)]
 use std::os::unix::process::CommandExt;
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -194,6 +197,21 @@ pub fn daemon(global: &GlobalArgs, args: &DaemonArgs, graphics: Boot) -> Result<
     })
 }
 
+/// Do not pass this process's input and output on to programs it starts: a
+/// program that waits for them to close (the control panel) would wait as long
+/// as the daemon runs.
+#[cfg(windows)]
+fn keep_std_handles() {
+    use windows_sys::Win32::Foundation::{SetHandleInformation, HANDLE_FLAG_INHERIT};
+    use windows_sys::Win32::System::Console::{
+        GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
+    };
+    for which in [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
+        // SAFETY: only changes a flag; a missing handle is refused.
+        unsafe { SetHandleInformation(GetStdHandle(which), HANDLE_FLAG_INHERIT, 0) };
+    }
+}
+
 /// Re-run ourselves in the background and wait until the socket answers.
 fn detach(global: &GlobalArgs, args: &DaemonArgs) -> Result<()> {
     let log_path = sonolux_core::paths::cache_dir().join("daemon.log");
@@ -235,8 +253,15 @@ fn detach(global: &GlobalArgs, args: &DaemonArgs) -> Result<()> {
     // Own session (and so process group, without a controlling terminal):
     // Ctrl+C or closing this terminal must not reach the daemon.
     cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(log);
+    #[cfg(windows)]
+    {
+        // A console of its own, which nobody sees.
+        cmd.creation_flags(sonolux_core::windows::CREATE_NO_WINDOW);
+        keep_std_handles();
+    }
     // SAFETY: setsid is async-signal-safe and touches no memory of the
     // parent; it runs in the forked child just before exec.
+    #[cfg(unix)]
     unsafe {
         cmd.pre_exec(|| {
             if libc::setsid() == -1 {

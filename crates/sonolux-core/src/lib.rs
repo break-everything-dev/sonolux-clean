@@ -14,6 +14,7 @@
 //! * [`paths`]: XDG locations (config, data, cache, runtime socket).
 //! * [`playlist`]: preset rotation logic.
 //! * [`output`]: monitor/output descriptions shared by platform, CLI and GUI.
+//! * `windows` (only there): the few system calls Sonolux makes on Windows.
 #![warn(missing_docs)]
 
 pub mod audio;
@@ -27,6 +28,8 @@ pub mod paths;
 pub mod playlist;
 pub mod preset;
 pub mod usage;
+#[cfg(windows)]
+pub mod windows;
 
 /// Crate version, reported over IPC and by `sonolux --version`.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

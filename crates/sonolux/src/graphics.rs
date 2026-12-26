@@ -85,6 +85,8 @@ pub struct Boot {
 /// The situation a process starts in, from the mode asked for and what a
 /// restart handed over.
 pub fn decide(requested: GpuMode, handed_over: Option<GraphicsState>) -> GraphicsState {
+    // Where there is no software renderer, there is nothing to choose.
+    let requested = if env::SOFTWARE_AVAILABLE { requested } else { GpuMode::Auto };
     let mut state = handed_over.unwrap_or_default();
     match requested {
         GpuMode::Software => {
@@ -124,6 +126,9 @@ pub fn boot(cli: &Cli) -> Boot {
         // A broken file is reported by the command itself.
         Config::load(&path).map(|c| c.render.gpu).unwrap_or_default()
     });
+    if requested == GpuMode::Software && !env::SOFTWARE_AVAILABLE {
+        tracing::warn!("render.gpu = software has no effect on Windows: drawing on the graphics card");
+    }
     let state = decide(requested, handoff.as_ref().map(|h| h.graphics.clone()));
     match state.active {
         GpuMode::Software => {
@@ -182,7 +187,7 @@ pub fn probe_in_child(
     target: ProbeTarget,
     cancel: Option<&AtomicBool>,
 ) -> Result<ProbeReport, String> {
-    let mut cmd = Command::new(restart::SELF_EXE);
+    let mut cmd = Command::new(restart::self_exe());
     cmd.arg("probe-graphics");
     if let Some(backend) = target.backend {
         cmd.arg("--backend").arg(backend.to_string());
@@ -375,6 +380,7 @@ mod tests {
         assert_eq!(s.record_loss(), 2);
     }
 
+    #[cfg(unix)]
     #[test]
     fn start_up_mode_follows_the_request_and_the_handoff() {
         let fallback = GraphicsState {

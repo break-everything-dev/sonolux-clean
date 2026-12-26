@@ -1,0 +1,53 @@
+name: Windows preview
+
+on:
+  push:
+    branches: [windows-preview]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  windows:
+    name: build and test on Windows
+    runs-on: windows-2025
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: "1.97"
+          components: clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Clippy
+        if: always()
+        run: cargo clippy --workspace --lib --bins --tests -- -D warnings
+      - name: Software OpenGL (Mesa)
+        if: always()
+        shell: bash
+        run: |
+          curl -sSfL -o mesa.7z https://github.com/pal1000/mesa-dist-win/releases/download/26.2.4/mesa3d-26.2.4-release-msvc.7z
+          sha256sum mesa.7z; ls -la mesa.7z
+          7z x -y -omesa mesa.7z x64 > /dev/null; ls -la mesa/x64
+          mkdir -p target/debug/deps
+          cp mesa/x64/*.dll target/debug/; cp mesa/x64/*.dll target/debug/deps/
+      - name: Tests
+        if: always()
+        shell: bash
+        run: |
+          python tools/gen_test_song.py || (pip install numpy && python tools/gen_test_song.py)
+          cargo test --workspace --lib --bins --tests --no-fail-fast
+      - name: On the desktop
+        if: always()
+        shell: pwsh
+        run: |
+          cargo build -p sonolux -p sonolux-gui --bins
+          ./tools/verify-windows.ps1 -Bin target/debug -Out shots
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: pictures
+          path: shots

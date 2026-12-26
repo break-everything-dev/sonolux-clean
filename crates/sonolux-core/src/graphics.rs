@@ -20,6 +20,10 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+/// Whether Sonolux can draw without the graphics card here: Mesa's CPU
+/// renderer is part of Linux systems, and Windows has nothing like it.
+pub const SOFTWARE_AVAILABLE: bool = cfg!(unix);
+
 /// Holds, as JSON, what the software variables were before
 /// [`use_software_rendering`] changed them (`null` = unset).
 pub const SAVED_ENV_VAR: &str = "SONOLUX_SAVED_GL_ENV";

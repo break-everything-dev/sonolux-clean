@@ -207,7 +207,7 @@ impl WatchState {
                 if let Ok(m) = query_monitors(&self.conn, self.root) {
                     if self.monitors.as_ref() != Some(&m) {
                         self.monitors = Some(m.clone());
-                        if !send(Internal::X11Outputs(m)) {
+                        if !send(Internal::Outputs(m)) {
                             return Ok(());
                         }
                     }
@@ -326,6 +326,6 @@ impl WatchState {
             return true;
         }
         self.last = Some(now);
-        send(Internal::X11ActiveFullscreen(now))
+        send(Internal::ActiveFullscreen(now))
     }
 }

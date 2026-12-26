@@ -1,6 +1,6 @@
 [package]
 name = "sonolux"
-description = "Sonolux: sound made light. A beautiful music visualizer for the Linux desktop."
+description = "Sonolux: sound made light. A beautiful music visualizer for the desktop."
 readme = "../../README.md"
 keywords.workspace = true
 categories.workspace = true
@@ -37,12 +37,24 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 # JPEG XL desktop wallpapers (GNOME 46+ ships them).
 jxl-oxide = { version = "0.12", default-features = false, features = ["image"] }
 clap_mangen = "0.2"
-libc = "0.2"
 serde_ignored = "0.1"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 signal-hook = "0.3"
 # Video streams for the Plasma wallpaper plugin (trigger_process needs 0.3.34).
 pipewire = { version = "0.10", features = ["v0_3_34"] }
 zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_System_Console",
+    "Win32_UI_Controls_Dialogs",
+] }
+
+[target.'cfg(windows)'.build-dependencies]
+winresource.workspace = true
 
 [lints]
 workspace = true

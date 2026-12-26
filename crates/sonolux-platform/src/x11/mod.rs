@@ -29,6 +29,7 @@ use std::time::{Duration, Instant};
 
 use x11rb::errors::ConnectError;
 
+use self::outputs::X11Monitor;
 use crate::error::PlatformError;
 
 x11rb::atom_manager! {
@@ -123,6 +124,11 @@ pub fn resolve_x11_window_type(
     }
 }
 
+/// The names the winit backend uses on every system (see `crate::native`).
+pub(crate) use X11Helper as Helper;
+/// A window id.
+pub(crate) type NativeWindow = u32;
+
 /// An x11rb connection used next to winit's for things winit does not do.
 pub(crate) struct X11Helper {
     pub(crate) conn: RustConnection,
@@ -190,6 +196,11 @@ impl X11Helper {
                 .and_then(|c| c.reply().ok())
                 .is_some_and(|v| (v.major_version, v.minor_version) >= (1, 1));
         Ok(Self { conn, root, screen, atoms, input_shape })
+    }
+
+    /// The monitors, empty when the server cannot say.
+    pub(crate) fn monitors(&self) -> Vec<X11Monitor> {
+        outputs::query_monitors(&self.conn, self.root).unwrap_or_default()
     }
 
     /// Whether the server supports input shapes (needed for click-through).
@@ -277,7 +288,7 @@ impl X11Helper {
 
     /// The EWMH work area of the current desktop (the screen minus panels
     /// and docks), in root pixels, if the window manager publishes one.
-    pub(crate) fn work_area(&self) -> Option<crate::spec::Rect> {
+    pub(crate) fn work_area(&self, _monitor: &X11Monitor) -> Option<crate::spec::Rect> {
         let a = &self.atoms;
         let card = |prop, len| {
             self.conn
