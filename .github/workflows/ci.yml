@@ -165,7 +165,7 @@ jobs:
           python tools/gen_test_song.py
       - name: Tests
         timeout-minutes: 45
-        run: cargo test --workspace --lib --bins --tests
+        run: cargo test --workspace --lib --bins --tests --no-fail-fast
       - name: On the desktop (the layer, clicks, full screen, the panel, start at sign-in)
         timeout-minutes: 15
         shell: pwsh

@@ -854,6 +854,10 @@ impl Client {
             std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused => {
                 IpcError::NotRunning(path.display().to_string())
             }
+            // Windows calls a missing folder "a dead network".
+            _ if cfg!(windows) && std::fs::symlink_metadata(path).is_err() => {
+                IpcError::NotRunning(path.display().to_string())
+            }
             _ => IpcError::Io(e),
         })?;
         let uid = peer_uid(&stream)?;
@@ -1138,6 +1142,14 @@ mod tests {
         assert_eq!(client.request(Request::Ping).unwrap(), Response::Pong { version: "x".into() });
         server.join().unwrap();
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn no_socket_and_no_folder_both_mean_not_running() {
+        let dir = std::env::temp_dir().join(format!("sonolux-ipc-none-{}", std::process::id()));
+        for path in [std::env::temp_dir().join("sonolux-no.sock"), dir.join("missing/s.sock")] {
+            assert!(matches!(Client::connect(&path), Err(IpcError::NotRunning(_))), "{}", path.display());
+        }
     }
 
     #[test]
