@@ -63,6 +63,7 @@ public static class Win {
 }
 "@
 $null = [Win]::SetProcessDPIAware()
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
 
 $script:failed = 0
 function Check([string]$name, [bool]$ok, $detail = "") {
@@ -128,7 +129,7 @@ try {
     Check "the layer shows on top of the window" ($drawn -gt 200) $drawn
     Check "and nothing outside it" ($above -eq 0) $above
     $corner = $shot.GetPixel(2, [int]($shot.Height * 0.66))
-    Check "transparent where nothing is drawn" ([Math]::Abs($corner.G - $colour.G) -lt 25 -and [Math]::Abs($corner.R - $colour.R) -lt 25) $corner
+    Check "transparent where nothing is drawn" (([Math]::Abs($corner.G - $colour.G) + [Math]::Abs($corner.R - $colour.R)) -lt 20) $corner
     Check "the focus stayed where it was" ([Win]::GetForegroundWindow() -eq $focus)
     $style = [Win]::Style($s.pid)
     Check "click-through, no focus, not in Alt+Tab" (($style -band 0x080800A0) -eq 0x080800A0) ("{0:x}" -f $style)
@@ -172,21 +173,24 @@ try {
     $form.Hide()
     $s = Status
 
+    # The panel stays connected while the visualizer quits.
     $panel = Start-Process "$Bin\sonolux-gui.exe" -PassThru
     Start-Sleep 6
     $null = Shot "panel"
     Check "the control panel stays open" (-not $panel.HasExited)
-    $panel.Kill(); $panel = $null
     Sonolux quit | Out-Null
     Check "quit" (Wait-For { -not (Get-Process -Id $s.pid -ErrorAction SilentlyContinue) } 10)
     Check "and the socket is gone" (-not (Test-Path $env:SONOLUX_SOCKET))
+    Start-Sleep 1; $null = Shot "panel-stopped"
+    $panel.Kill(); $panel = $null
 
     # What Windows does at sign-in: run the entry's command.
     Sonolux service enable --no-start | Out-Null
     $entry = (Get-ItemProperty $runKey).Sonolux
     Check "start at sign-in: the entry" ($entry -like '*sonolux-gui.exe" --start-visualizer') $entry
-    Start-Process "$Bin\sonolux-gui.exe" "--start-visualizer" -Wait
-    Check "the entry starts it" ($null -ne (Status))
+    # (Not -Wait: that would wait for the visualizer it starts, too.)
+    $starter = Start-Process "$Bin\sonolux-gui.exe" "--start-visualizer" -PassThru
+    Check "the entry starts it" ($starter.WaitForExit(20000) -and $null -ne (Status))
     Sonolux service disable | Out-Null
     Check "off again: no entry, and stopped" (-not (Get-ItemProperty $runKey).Sonolux -and (Wait-For { -not (Status) } 10))
 } finally {

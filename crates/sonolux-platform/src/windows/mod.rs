@@ -5,10 +5,15 @@
 //! It mirrors `x11` (the same names and roles), so the winit backend is one
 //! piece of code for both systems.
 
+pub(crate) mod blend;
 pub(crate) mod env;
 pub(crate) mod outputs;
 pub(crate) mod watcher;
 
+use std::cell::Cell;
+
+use glutin::config::Config;
+use glutin::display::Display;
 use sonolux_core::config::{Layer, X11WindowType};
 use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::Graphics::Dwm::DwmIsCompositionEnabled;
@@ -37,13 +42,46 @@ pub fn resolve_x11_window_type(_: X11WindowType, _wm: Option<&str>, _: Layer) ->
     X11WindowType::NormalBelow
 }
 
+/// Never focused, not in the taskbar or Alt+Tab, clicks fall through.
+const DESKTOP_STYLES: u32 = WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_LAYERED;
+
 /// The system calls of the winit backend.
-#[derive(Debug)]
-pub(crate) struct Helper;
+#[derive(Debug, Default)]
+pub(crate) struct Helper {
+    /// Whether frames must be copied to be see-through (`blend.rs`); unknown
+    /// until the first desktop surface.
+    copies: Cell<Option<bool>>,
+}
+
+/// A layered window shows nothing until this is called. No flags: the
+/// picture's own transparency counts.
+fn accept_alpha(window: NativeWindow) {
+    // SAFETY: only changes how the window is composited.
+    unsafe { SetLayeredWindowAttributes(window as HWND, 0, 0, 0) };
+}
 
 impl Helper {
     pub(crate) fn connect(_display: Option<&str>) -> Result<Self, PlatformError> {
-        Ok(Self)
+        Ok(Self::default())
+    }
+
+    /// Whether the frames of desktop surfaces must be copied. Finds out the
+    /// first time; `SONOLUX_WINDOWS_LAYER` (`direct` or `copy`) decides
+    /// instead if set.
+    pub(crate) fn copies_frames(&self, display: &Display, config: &Config) -> bool {
+        if let Some(known) = self.copies.get() {
+            return known;
+        }
+        let copies = match std::env::var("SONOLUX_WINDOWS_LAYER").as_deref() {
+            Ok("direct") => false,
+            Ok("copy") => true,
+            _ => !blend::works(display, config),
+        };
+        if copies {
+            tracing::info!("the desktop layer is shown by copying its frames (the driver cannot blend them)");
+        }
+        self.copies.set(Some(copies));
+        copies
     }
 
     /// Windows 10 and later always have these.
@@ -82,20 +120,22 @@ impl Helper {
         click_through: bool,
     ) -> Result<(), PlatformError> {
         let hwnd = window as HWND;
-        let mut style = WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
-        if click_through {
-            style |= WS_EX_TRANSPARENT | WS_EX_LAYERED;
+        let copies = self.copies.get() == Some(true);
+        let mut style = DESKTOP_STYLES;
+        if !click_through {
+            style &= !WS_EX_TRANSPARENT;
+            if !copies {
+                style &= !WS_EX_LAYERED;
+            }
         }
         // SAFETY: `window` is a live window of this thread; the calls only
         // change its styles and stacking.
         unsafe {
             let old = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
             SetWindowLongPtrW(hwnd, GWL_EXSTYLE, old | style as isize);
-            if click_through {
-                // A layered window shows nothing until this is called. No
-                // flags: the picture's own transparency counts.
-                SetLayeredWindowAttributes(hwnd, 0, 0, 0);
-            }
+        }
+        if click_through && !copies {
+            accept_alpha(window);
         }
         self.restack(window, layer)
     }
@@ -146,19 +186,35 @@ pub(crate) struct HiddenWindow(pub(crate) NativeWindow);
 impl HiddenWindow {
     /// `class` must be a registered window class (or a system one).
     pub(crate) fn new(class: &str) -> Result<Self, PlatformError> {
+        Self::create(class, WS_OVERLAPPED, 0, CW_USEDEFAULT, CW_USEDEFAULT, 16)
+    }
+
+    /// A square without a frame, not shown yet.
+    pub(crate) fn popup(style: u32, ex_style: u32, x: i32, y: i32, side: i32) -> Result<Self, PlatformError> {
+        Self::create("STATIC", style, ex_style, x, y, side)
+    }
+
+    fn create(
+        class: &str,
+        style: u32,
+        ex_style: u32,
+        x: i32,
+        y: i32,
+        side: i32,
+    ) -> Result<Self, PlatformError> {
         let name = sonolux_core::windows::wide(class);
         // SAFETY: `name` is zero-terminated and outlives the call; no
         // parameter pointers are passed.
         let hwnd = unsafe {
             CreateWindowExW(
-                0,
+                ex_style,
                 name.as_ptr(),
-                name.as_ptr(),
-                WS_OVERLAPPED,
-                CW_USEDEFAULT,
-                CW_USEDEFAULT,
-                16,
-                16,
+                std::ptr::null(),
+                style,
+                x,
+                y,
+                side,
+                side,
                 std::ptr::null_mut(),
                 std::ptr::null_mut(),
                 GetModuleHandleW(std::ptr::null()),

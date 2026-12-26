@@ -349,6 +349,14 @@ impl IpcServer {
             let _ = c.stream.shutdown(std::net::Shutdown::Read);
         }
         for c in conns {
+            #[cfg(windows)]
+            for _ in 0..200 {
+                if c.thread.is_finished() {
+                    break;
+                }
+                sonolux_core::windows::cancel_io(&c.stream);
+                std::thread::sleep(Duration::from_millis(5));
+            }
             let _ = c.thread.join();
         }
         listener

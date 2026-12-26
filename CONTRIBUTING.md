@@ -30,6 +30,15 @@ cargo test --workspace            # GL tests use Mesa's llvmpipe; no GPU needed
 python3 tools/gen_test_song.py    # synthetic test track used by render tests
 ```
 
+Sonolux also runs on Windows, from the same code. CI builds and tests it there;
+to find out on Linux whether a change compiles for it, add the Rust target and
+mingw-w64 once, then:
+
+```bash
+rustup target add x86_64-pc-windows-gnu    # and: sudo apt install gcc-mingw-w64-x86-64
+cargo clippy --target x86_64-pc-windows-gnu --workspace --lib --bins --tests -- -D warnings
+```
+
 ## Rules of the road
 
 * **Clean room.** Sonolux is MIT. Never copy code or shaders from GPL or

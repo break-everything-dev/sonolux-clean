@@ -9,7 +9,7 @@ use sonolux_core::config::{Mode, X11WindowType};
 use winit::dpi::{LogicalSize, PhysicalPosition, PhysicalSize};
 use winit::event_loop::ActiveEventLoop;
 #[cfg(windows)]
-use winit::platform::windows::WindowAttributesExtWindows;
+use winit::platform::windows::{IconExtWindows, WindowAttributesExtWindows};
 #[cfg(unix)]
 use winit::platform::x11::{WindowAttributesExtX11, WindowType};
 use winit::window::{Fullscreen, Window, WindowAttributes};
@@ -253,7 +253,10 @@ impl<E: Send + 'static, H: AppHandler<E>> App<E, H> {
             return attrs.with_name(app_id.clone(), app_id.clone());
         }
         #[cfg(windows)]
-        let attrs = attrs.with_drag_and_drop(false);
+        let attrs = attrs
+            // The icon of the program (`crates/sonolux/build.rs`), if it has one.
+            .with_window_icon(winit::window::Icon::from_resource(1, None).ok())
+            .with_drag_and_drop(false);
         attrs
     }
 
@@ -272,6 +275,15 @@ impl<E: Send + 'static, H: AppHandler<E>> App<E, H> {
         // managed windows per _NET_WM_STATE, unmanaged ones we restack
         // here and again after the first frame (cross-connection order).
         s.window.set_visible(true);
+        #[cfg(windows)]
+        if let (Some(handle), Some(helper), Some(display), Some(config), Some(gl)) =
+            (s.handle, &self.helper, &self.gl_display, &self.transparent_config, &s.gl)
+        {
+            if helper.copies_frames(display, config) {
+                gl.show_through(crate::native::blend::FrameCopy::new(handle), s.size);
+            }
+            let _ = gl.make_current();
+        }
         if let (Some(handle), Some(helper)) = (s.handle, &self.helper) {
             if cfg!(windows) {
                 // winit sets all of a window's styles when it shows it, so

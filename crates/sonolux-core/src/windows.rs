@@ -8,7 +8,7 @@ use std::ffi::{OsStr, OsString};
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::path::PathBuf;
 
-use windows_sys::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, FILETIME, SYSTEMTIME};
+use windows_sys::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, FILETIME, HANDLE, SYSTEMTIME};
 use windows_sys::Win32::System::Registry::{
     RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW, HKEY_CURRENT_USER, REG_SZ, RRF_RT_REG_BINARY,
     RRF_RT_REG_DWORD, RRF_RT_REG_SZ,
@@ -17,6 +17,7 @@ use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
 use windows_sys::Win32::System::Time::{
     FileTimeToSystemTime, SystemTimeToFileTime, SystemTimeToTzSpecificLocalTimeEx,
 };
+use windows_sys::Win32::System::IO::CancelIoEx;
 use windows_sys::Win32::UI::WindowsAndMessaging::{SystemParametersInfoW, SPI_GETDESKWALLPAPER};
 
 use crate::palette::Rgb;
@@ -34,6 +35,13 @@ pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 /// `s` as the zero-terminated UTF-16 that system calls take.
 pub fn wide(s: impl AsRef<OsStr>) -> Vec<u16> {
     s.as_ref().encode_wide().chain([0]).collect()
+}
+
+/// End what other threads are waiting for on `socket`: unlike on Linux,
+/// shutting a socket down does not wake them.
+pub fn cancel_io(socket: &impl std::os::windows::io::AsRawSocket) {
+    // SAFETY: a live socket (borrowed); no request in particular means all.
+    unsafe { CancelIoEx(socket.as_raw_socket() as HANDLE, std::ptr::null()) };
 }
 
 /// Text up to the first zero.

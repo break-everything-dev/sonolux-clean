@@ -14,7 +14,7 @@ use crate::session::{EnvironmentInfo, SessionType};
 /// says whether there is a screen at all.
 pub fn detect_environment() -> EnvironmentInfo {
     let screen = !query_monitors().is_empty();
-    let compositing = Helper.compositing();
+    let compositing = Helper::default().compositing();
     let backend = screen.then_some(BackendChoice::Windows);
     let mut notes = Vec::new();
     if screen && !compositing {

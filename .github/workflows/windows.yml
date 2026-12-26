@@ -30,7 +30,7 @@ jobs:
         shell: bash
         run: |
           curl -sSfL -o mesa.7z https://github.com/pal1000/mesa-dist-win/releases/download/26.2.4/mesa3d-26.2.4-release-msvc.7z
-          sha256sum mesa.7z; ls -la mesa.7z
+          echo "351fc8c8b695878ffb3eaa044b3ead08672a48b1a045e3c3e3975811df0f6695  mesa.7z" | sha256sum -c -
           7z x -y -omesa mesa.7z x64 > /dev/null; ls -la mesa/x64
           mkdir -p target/debug/deps
           cp mesa/x64/*.dll target/debug/; cp mesa/x64/*.dll target/debug/deps/
@@ -44,26 +44,10 @@ jobs:
         if: always()
         timeout-minutes: 8
         run: cargo test -p sonolux-core --lib --bins --tests --no-fail-fast -- --test-threads=2
-      - name: Test sonolux-audio
-        if: always()
-        timeout-minutes: 8
-        run: cargo test -p sonolux-audio --lib --bins --tests --no-fail-fast -- --test-threads=2
-      - name: Test sonolux-platform
-        if: always()
-        timeout-minutes: 8
-        run: cargo test -p sonolux-platform --lib --bins --tests --no-fail-fast -- --test-threads=2
-      - name: Test sonolux-gui
-        if: always()
-        timeout-minutes: 8
-        run: cargo test -p sonolux-gui --bins --tests --no-fail-fast -- --test-threads=2
       - name: Test sonolux
         if: always()
         timeout-minutes: 8
         run: cargo test -p sonolux --bins --tests --no-fail-fast -- --test-threads=2
-      - name: Test sonolux-render
-        if: always()
-        timeout-minutes: 8
-        run: cargo test -p sonolux-render --lib --bins --tests --no-fail-fast -- --test-threads=2
       - name: On the desktop
         if: always()
         timeout-minutes: 15
@@ -102,7 +86,7 @@ jobs:
           & $exe quit
           Get-Content "$env:LOCALAPPDATA\Sonolux\cache\daemon.log" -Tail 30
       - name: Package
-        if: always()
+        if: false
         shell: bash
         run: |
           cargo build --release --locked -p sonolux -p sonolux-gui

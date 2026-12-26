@@ -991,6 +991,8 @@ impl ShutdownHandle {
     /// Close the connection (idempotent).
     pub fn shutdown(&self) {
         let _ = self.0.shutdown(std::net::Shutdown::Both);
+        #[cfg(windows)]
+        crate::windows::cancel_io(&*self.0);
     }
 }
 
