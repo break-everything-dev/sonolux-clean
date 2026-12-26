@@ -40,17 +40,26 @@ fn home() -> PathBuf {
 /// `%APPDATA%\Sonolux`: what follows the user from computer to computer.
 #[cfg(windows)]
 fn roaming() -> PathBuf {
-    directories::BaseDirs::new()
-        .map_or_else(|| home().join("AppData/Roaming"), |d| d.config_dir().to_owned())
+    from_env("APPDATA")
+        .or_else(|| directories::BaseDirs::new().map(|d| d.config_dir().to_owned()))
+        .unwrap_or_else(|| home().join("AppData/Roaming"))
         .join(APP)
 }
 
 /// `%LOCALAPPDATA%\Sonolux`: what belongs to this computer.
 #[cfg(windows)]
 fn local() -> PathBuf {
-    directories::BaseDirs::new()
-        .map_or_else(|| home().join("AppData/Local"), |d| d.data_local_dir().to_owned())
+    from_env("LOCALAPPDATA")
+        .or_else(|| directories::BaseDirs::new().map(|d| d.data_local_dir().to_owned()))
+        .unwrap_or_else(|| home().join("AppData/Local"))
         .join(APP)
+}
+
+/// Windows sets these variables to the user's folders; tests and portable
+/// set-ups point them elsewhere.
+#[cfg(windows)]
+fn from_env(name: &str) -> Option<PathBuf> {
+    std::env::var_os(name).map(PathBuf::from).filter(|p| p.is_absolute())
 }
 
 /// `$XDG_CONFIG_HOME/sonolux`; `%APPDATA%\Sonolux` on Windows.

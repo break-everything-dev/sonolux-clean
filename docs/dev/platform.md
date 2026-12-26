@@ -116,7 +116,14 @@ helper in `src/windows/` has the same functions as the one in `src/x11/`.
   (not in the taskbar or Alt+Tab), `WS_EX_NOACTIVATE` (never focused) and
   `WS_EX_LAYERED | WS_EX_TRANSPARENT` (clicks fall through). winit rewrites
   the styles when it shows a window, so ours go on afterwards.
-* **Transparency** is DWM's: per-pixel alpha from an 8-bit alpha channel.
+* **Transparency** is DWM's: per-pixel alpha from an 8-bit alpha channel. Not
+  every driver hands its frames over in a way that keeps it (Mesa's do not,
+  and some offer it as a setting); the layer would be a black box. Before the
+  first desktop surface, `windows/blend.rs` therefore tries it with two
+  8-pixel windows in a corner and looks at the screen. If the lower one does
+  not show through, each frame is read back and shown with
+  `UpdateLayeredWindow`, which works with every driver and costs some
+  processor time. `SONOLUX_WINDOWS_LAYER=direct` or `=copy` skips the trial.
 * **Layers**: `top` and `overlay` are `HWND_TOPMOST`, `bottom` and
   `background` are `HWND_BOTTOM`. Drawing *behind* the desktop icons would
   need undocumented messages to Explorer, so Sonolux does not.

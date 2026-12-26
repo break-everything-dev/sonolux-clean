@@ -22,6 +22,8 @@ $work = Join-Path ([IO.Path]::GetTempPath()) ("sonolux-" + [Guid]::NewGuid().ToS
 $null = New-Item -ItemType Directory $work
 $env:SONOLUX_CONFIG = Join-Path $work "config.toml"
 $env:SONOLUX_SOCKET = Join-Path $work "s.sock"
+$env:APPDATA = Join-Path $work "roaming"
+$env:LOCALAPPDATA = Join-Path $work "local"
 @"
 [audio]
 backend = "synthetic"
@@ -70,7 +72,8 @@ function Check([string]$name, [bool]$ok, $detail = "") {
     if ($ok) { Write-Host "PASS  $name" } else { Write-Host "FAIL  $name  $detail"; $script:failed++ }
 }
 function Sonolux { & "$Bin\sonolux.exe" @args 2>&1 | Out-String }
-function Status { & "$Bin\sonolux.exe" status --json 2>$null | Out-String | ConvertFrom-Json }
+# Nothing when no visualizer answers.
+function Status { & "$Bin\sonolux.exe" status --json 2>$null | Out-String | ConvertFrom-Json | Where-Object pid }
 function Wait-For([scriptblock]$test, [int]$seconds = 20) {
     $end = (Get-Date).AddSeconds($seconds)
     while ((Get-Date) -lt $end) { if (& $test) { return $true }; [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 200 }
@@ -197,6 +200,7 @@ try {
     if ($panel -and -not $panel.HasExited) { $panel.Kill() }
     Sonolux quit | Out-Null
     if ($form) { $form.Dispose() }
+    if ($script:failed) { Get-Content "$env:LOCALAPPDATA\Sonolux\cache\daemon.log" -Tail 60 -ErrorAction SilentlyContinue }
     if ($before) { Set-ItemProperty $runKey Sonolux $before }
     Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
 }

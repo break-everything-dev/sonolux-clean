@@ -16,6 +16,10 @@ const BIN: &str = env!("CARGO_BIN_EXE_sonolux");
 /// Never touch a real sound server from tests.
 const AUDIO: &str = "[audio]\nbackend = \"synthetic\"\n";
 
+/// Where Sonolux looks for the user's presets in the sandbox (on Windows next
+/// to the config file).
+const PRESETS: &str = if cfg!(windows) { "config/sonolux/presets" } else { "data/sonolux/presets" };
+
 struct Sandbox {
     root: PathBuf,
     socket: PathBuf,
@@ -25,11 +29,11 @@ impl Sandbox {
     fn new(tag: &str) -> Self {
         let root = std::env::temp_dir().join(format!("sonolux-e2e-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
-        for dir in ["config/sonolux", "data/sonolux/presets", "cache", "runtime"] {
+        for dir in ["config/sonolux", PRESETS, "cache", "runtime"] {
             std::fs::create_dir_all(root.join(dir)).unwrap();
         }
         for (id, transparent) in [("alpha", true), ("beta", true), ("gamma", false)] {
-            let dir = root.join("data/sonolux/presets").join(id);
+            let dir = root.join(PRESETS).join(id);
             std::fs::create_dir_all(&dir).unwrap();
             std::fs::write(
                 dir.join("preset.toml"),
@@ -64,6 +68,11 @@ impl Sandbox {
             .env("XDG_RUNTIME_DIR", self.root.join("runtime"))
             .env("SONOLUX_SOCKET", &self.socket)
             .env("RUST_LOG", "sonolux=debug");
+        #[cfg(windows)]
+        cmd.env("APPDATA", self.root.join("config"))
+            .env("LOCALAPPDATA", self.root.join("state"))
+            // Without it, Windows finds no sockets.
+            .env("SystemRoot", std::env::var_os("SystemRoot").unwrap_or_default());
         cmd
     }
 
@@ -330,7 +339,13 @@ fn config_commands_work_without_a_daemon() {
     let sb = Sandbox::new("config");
     let cfg = sb.root.join("config/sonolux/config.toml");
     std::fs::remove_file(&cfg).unwrap();
-    assert!(sb.ok(&["config", "path"]).trim_end().ends_with("config/sonolux/config.toml"));
+    let shown = PathBuf::from(sb.ok(&["config", "path"]).trim_end());
+    assert_eq!(shown.canonicalize().ok(), None, "it does not exist");
+    assert!(shown.ends_with(if cfg!(windows) {
+        "config/Sonolux/config.toml"
+    } else {
+        "config/sonolux/config.toml"
+    }));
     assert!(sb.ok(&["config", "check"]).contains("defaults"));
     sb.ok(&["config", "init"]);
     assert!(cfg.exists());

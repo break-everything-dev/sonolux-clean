@@ -40,7 +40,7 @@ Open a terminal in the folder and put `.\` in front: `.\sonolux next`, `.\sonolu
 | | On Windows |
 |---|---|
 | Sound | Sonolux hears what Windows plays on the default output, and follows it when you plug in headphones. The source is called *Windows sound* in the control panel and `wasapi` in the settings file; *Automatic* picks it. `sonolux list sources` lists the other outputs and inputs. There is no named pipe (`fifo`). |
-| On top of your windows | The default. Clicks go through it, it never takes the focus, and it is not in the taskbar or Alt+Tab. |
+| On top of your windows | The default. Clicks go through it, it never takes the focus, and it is not in the taskbar or Alt+Tab. When it starts, a tiny coloured square may flash in a corner: Sonolux checks whether your graphics driver can draw see-through windows, and does that part itself if not. |
 | On the desktop | Behind every window, but in front of the desktop icons (clicks still reach them). *Show desktop* (`Win`+`D`) can hide it until you bring your windows back. |
 | Graphics card | Windows decides which one a program uses. To change it, open *Settings > System > Display > Graphics* and add `sonolux.exe`. Windows has no renderer for the processor, so *Use the GPU* is not there, and `render.gpu = "software"` has no effect. |
 | Start at login | One of your start-up programs, shown as *Sonolux* in *Settings > Apps > Startup* and in the Task Manager. If you switch it off there, it stays off. |

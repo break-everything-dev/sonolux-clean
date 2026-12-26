@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, windows-preview]
   pull_request:
 
 # The jobs only read the repository, whatever its default setting grants.
@@ -132,6 +132,81 @@ jobs:
           LIBGL_ALWAYS_SOFTWARE: "1"
           EGL_PLATFORM: surfaceless
         run: cargo test --workspace
+
+  windows:
+    name: build and test on Windows
+    runs-on: windows-2025
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: "1.97"
+          components: clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      # Without the examples: some are tools for Linux.
+      - run: cargo clippy --workspace --lib --bins --tests -- -D warnings
+      # The machine has no graphics card. Programs load the OpenGL that lies
+      # next to them before the one of Windows.
+      - name: Software OpenGL (Mesa)
+        shell: bash
+        run: |
+          dir=$(cygpath "$RUNNER_TEMP")
+          curl -sSfL -o "$dir/mesa.7z" \
+            https://github.com/pal1000/mesa-dist-win/releases/download/26.2.4/mesa3d-26.2.4-release-msvc.7z
+          echo "351fc8c8b695878ffb3eaa044b3ead08672a48b1a045e3c3e3975811df0f6695  $dir/mesa.7z" | sha256sum -c
+          (cd "$dir" && 7z x -y -omesa mesa.7z x64 >/dev/null)
+          mkdir -p target/debug/deps
+          cp "$dir"/mesa/x64/*.dll target/debug/
+          cp "$dir"/mesa/x64/*.dll target/debug/deps/
+      - name: Test song
+        run: |
+          pip install numpy
+          python tools/gen_test_song.py
+      - name: Tests
+        timeout-minutes: 45
+        run: cargo test --workspace --lib --bins --tests
+      - name: On the desktop (the layer, clicks, full screen, the panel, start at sign-in)
+        timeout-minutes: 15
+        shell: pwsh
+        run: |
+          cargo build -p sonolux -p sonolux-gui
+          ./tools/verify-windows.ps1 -Bin target/debug -Out target/pictures
+      - name: What the screen showed
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: windows-pictures
+          path: target/pictures
+
+  windows-download:
+    # The zip that docs/windows.md sends people to.
+    name: Windows download
+    if: github.event_name == 'push'
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: "1.97"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo build --release --locked -p sonolux -p sonolux-gui
+      - name: Pack it, and try what is in it
+        shell: pwsh
+        run: |
+          python tools/package_windows.py
+          $folder = Get-ChildItem target/windows -Directory
+          & "$folder/sonolux.exe" --version
+          if ($LASTEXITCODE) { exit 1 }
+          & "$folder/sonolux.exe" list presets
+          if ($LASTEXITCODE) { exit 1 }
+      # GitHub makes a zip of the folder itself.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: Sonolux-windows
+          path: target/windows/*/
+          if-no-files-found: error
 
   licenses:
     name: dependency licences
