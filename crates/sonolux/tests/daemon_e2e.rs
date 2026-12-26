@@ -6,7 +6,7 @@
 #![allow(clippy::unwrap_used)] // test helpers: a panic is the right failure
 
 use std::io::{BufRead, BufReader};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Child, Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
@@ -15,6 +15,10 @@ use sonolux_core::ipc::{Client, Event, Request, Response};
 const BIN: &str = env!("CARGO_BIN_EXE_sonolux");
 /// Never touch a real sound server from tests.
 const AUDIO: &str = "[audio]\nbackend = \"synthetic\"\n";
+
+/// Where Sonolux looks for the user's presets in the sandbox (on Windows next
+/// to the config file).
+const PRESETS: &str = if cfg!(windows) { "config/sonolux/presets" } else { "data/sonolux/presets" };
 
 struct Sandbox {
     root: PathBuf,
@@ -25,11 +29,11 @@ impl Sandbox {
     fn new(tag: &str) -> Self {
         let root = std::env::temp_dir().join(format!("sonolux-e2e-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
-        for dir in ["config/sonolux", "data/sonolux/presets", "cache", "runtime"] {
+        for dir in ["config/sonolux", PRESETS, "cache", "runtime"] {
             std::fs::create_dir_all(root.join(dir)).unwrap();
         }
         for (id, transparent) in [("alpha", true), ("beta", true), ("gamma", false)] {
-            let dir = root.join("data/sonolux/presets").join(id);
+            let dir = root.join(PRESETS).join(id);
             std::fs::create_dir_all(&dir).unwrap();
             std::fs::write(
                 dir.join("preset.toml"),
@@ -64,6 +68,11 @@ impl Sandbox {
             .env("XDG_RUNTIME_DIR", self.root.join("runtime"))
             .env("SONOLUX_SOCKET", &self.socket)
             .env("RUST_LOG", "sonolux=debug");
+        #[cfg(windows)]
+        cmd.env("APPDATA", self.root.join("config"))
+            .env("LOCALAPPDATA", self.root.join("state"))
+            // Without it, Windows finds no sockets.
+            .env("SystemRoot", std::env::var_os("SystemRoot").unwrap_or_default());
         cmd
     }
 
@@ -180,8 +189,11 @@ fn control_commands_against_a_headless_daemon() {
     assert!(String::from_utf8_lossy(&out.stderr).contains("sonolux daemon"));
 
     let mut daemon = sb.start_daemon();
-    let mode = std::fs::metadata(sb.socket.parent().unwrap()).unwrap();
-    assert_eq!(std::os::unix::fs::PermissionsExt::mode(&mode.permissions()) & 0o777, 0o700);
+    #[cfg(unix)]
+    {
+        let mode = std::fs::metadata(sb.socket.parent().unwrap()).unwrap();
+        assert_eq!(std::os::unix::fs::PermissionsExt::mode(&mode.permissions()) & 0o777, 0o700);
+    }
 
     // A second daemon refuses to start.
     let second = sb.run(&["daemon", "--headless"]);
@@ -291,6 +303,7 @@ fn control_commands_against_a_headless_daemon() {
     assert_eq!(sb.run(&["status"]).status.code(), Some(3));
 }
 
+#[cfg(unix)]
 #[test]
 fn sigterm_shuts_down_gracefully_and_stale_sockets_are_replaced() {
     let sb = Sandbox::new("signals");
@@ -308,7 +321,7 @@ fn sigterm_shuts_down_gracefully_and_stale_sockets_are_replaced() {
     let pid = daemon.id().to_string();
     assert!(Command::new("kill").args(["-INT", &pid]).status().unwrap().success());
     assert!(wait_exit(&mut daemon).success());
-    assert!(!Path::new(&sb.socket).exists());
+    assert!(!sb.socket.exists());
 }
 
 #[test]
@@ -326,7 +339,13 @@ fn config_commands_work_without_a_daemon() {
     let sb = Sandbox::new("config");
     let cfg = sb.root.join("config/sonolux/config.toml");
     std::fs::remove_file(&cfg).unwrap();
-    assert!(sb.ok(&["config", "path"]).trim_end().ends_with("config/sonolux/config.toml"));
+    let shown = PathBuf::from(sb.ok(&["config", "path"]).trim_end());
+    assert_eq!(shown.canonicalize().ok(), None, "it does not exist");
+    assert!(shown.ends_with(if cfg!(windows) {
+        "config/Sonolux/config.toml"
+    } else {
+        "config/sonolux/config.toml"
+    }));
     assert!(sb.ok(&["config", "check"]).contains("defaults"));
     sb.ok(&["config", "init"]);
     assert!(cfg.exists());

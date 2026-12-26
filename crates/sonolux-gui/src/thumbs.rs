@@ -137,6 +137,11 @@ pub fn thumbnail_dirs() -> Vec<PathBuf> {
     }
     dirs.push(paths::cache_dir().join("thumbnails"));
     dirs.push(paths::data_dir().join("thumbnails"));
+    // The Windows download has them next to the program.
+    #[cfg(windows)]
+    if let Some(dir) = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.join("thumbnails"))) {
+        dirs.push(dir);
+    }
     let data_dirs = std::env::var("XDG_DATA_DIRS").unwrap_or_else(|_| "/usr/local/share:/usr/share".into());
     dirs.extend(
         data_dirs.split(':').filter(|d| !d.is_empty()).map(|d| PathBuf::from(d).join("sonolux/thumbnails")),

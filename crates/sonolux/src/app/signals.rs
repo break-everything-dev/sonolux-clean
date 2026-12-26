@@ -1,12 +1,22 @@
-//! SIGINT/SIGTERM shut down gracefully, SIGHUP reloads the config.
+//! SIGINT/SIGTERM shut down gracefully, SIGHUP reloads the config. On Windows
+//! (`windows/signals.rs`) Ctrl+C and signing out do the former.
 
 use std::sync::{Arc, Mutex};
 
+#[cfg(unix)]
 use anyhow::{Context, Result};
+#[cfg(unix)]
 use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
+#[cfg(unix)]
 use signal_hook::iterator::{Handle, Signals};
 
 use super::{AppEvent, EventSink};
+
+#[cfg(windows)]
+#[path = "../windows/signals.rs"]
+mod console;
+#[cfg(windows)]
+pub use console::install;
 
 /// Forwards events to the main loop once it exists. Signal handlers and the
 /// IPC server start before the event loop (so an early SIGTERM is never fatal
@@ -72,10 +82,13 @@ impl Relay {
 /// Stops the signal thread when dropped.
 #[derive(Debug)]
 pub struct SignalGuard {
+    #[cfg(unix)]
     handle: Handle,
+    #[cfg(unix)]
     thread: Option<std::thread::JoinHandle<()>>,
 }
 
+#[cfg(unix)]
 impl Drop for SignalGuard {
     fn drop(&mut self) {
         self.handle.close();
@@ -87,6 +100,7 @@ impl Drop for SignalGuard {
 
 /// Route signals to the main loop through `relay`. A second SIGINT/SIGTERM
 /// while shutting down exits immediately, in case something hangs.
+#[cfg(unix)]
 pub fn install(relay: &Arc<Relay>) -> Result<SignalGuard> {
     let sink = relay.sink();
     let mut signals = Signals::new([SIGINT, SIGTERM, SIGHUP]).context("cannot install signal handlers")?;

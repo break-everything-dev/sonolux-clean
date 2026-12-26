@@ -59,6 +59,7 @@ pub enum AppEvent {
     /// SIGINT / SIGTERM.
     Shutdown,
     /// SIGHUP: re-read the config.
+    #[cfg_attr(windows, allow(dead_code))] // There is no SIGHUP on Windows.
     ReloadConfig,
     /// `--watch` saw user preset files change.
     PresetsChanged,
@@ -171,7 +172,7 @@ pub enum Ended {
         /// What the new image needs.
         handoff: Box<restart::Handoff>,
         /// The control socket and its lock, kept open for the new image.
-        ipc: Option<(std::os::fd::OwnedFd, std::os::fd::OwnedFd)>,
+        ipc: Option<restart::IpcHandles>,
     },
 }
 

@@ -20,7 +20,8 @@
 //! # Ok(()) }
 //! ```
 //!
-//! Headless rendering (feature `headless`, on by default) uses EGL:
+//! Headless rendering (feature `headless`, on by default) uses EGL on Linux
+//! and a hidden window on Windows:
 //! [`OfflineRenderer`] returns [`RgbaImage`]s.
 //!
 //! The preset/shader contract is documented in `docs/dev/presets.md`; the
@@ -30,6 +31,10 @@
 mod audio_tex;
 mod error;
 mod gl_util;
+#[cfg(all(unix, feature = "headless"))]
+mod headless_egl;
+#[cfg(all(windows, feature = "headless"))]
+mod headless_wgl;
 mod image;
 #[cfg(feature = "headless")]
 mod offline;

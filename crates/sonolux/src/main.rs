@@ -3,13 +3,16 @@
 //! See `sonolux --help`. The visualizer itself lives in [`app`]; every other
 //! command in [`commands`].
 
+#[cfg_attr(windows, path = "windows/accent.rs")]
 mod accent;
 mod app;
 mod background;
 mod cli;
 mod commands;
 mod graphics;
+#[cfg(unix)]
 mod session_wait;
+#[cfg_attr(windows, path = "windows/stream.rs")]
 mod stream;
 mod table;
 
@@ -44,10 +47,12 @@ fn main() -> ExitCode {
     let long_running = matches!(cli.command, Command::Run(_) | Command::Daemon(_));
     // The visualizer writes to sockets and `render` to an ffmpeg pipe: there a
     // closed pipe must be an error we handle, not a fatal signal.
+    #[cfg(unix)]
     if !long_running && !matches!(cli.command, Command::Render(_)) {
         restore_sigpipe();
     }
     init_tracing(&cli, long_running);
+    #[cfg(unix)]
     // Started from the systemd unit before the session published its
     // display: wait for it, then start again with it (does not return then).
     if let Command::Daemon(args) = &cli.command {
@@ -109,6 +114,7 @@ fn describe_error(e: &anyhow::Error) -> (u8, &'static str, String) {
 
 /// Short-lived commands die quietly on a closed pipe (`sonolux list presets | head`)
 /// instead of panicking in `println!`.
+#[cfg(unix)]
 fn restore_sigpipe() {
     // SAFETY: setting a signal disposition to SIG_DFL at start-up, before any
     // threads exist, has no memory-safety implications.
@@ -253,7 +259,10 @@ fn dispatch(cli: &Cli, boot: graphics::Boot) -> Result<()> {
             control::background(g, image.as_deref(), *fit, target.instance.as_deref())
         }
         Command::PickImage { title } => commands::misc::pick_image(title),
+        #[cfg(unix)]
         Command::Wallpaper { action } => commands::wallpaper::run(g, action),
+        #[cfg(windows)]
+        Command::Wallpaper { .. } => Err(anyhow!("the desktop wallpaper is for KDE Plasma on Linux")),
         Command::Fullscreen(args) => {
             // After an in-place restart this process is the visualizer:
             // asking "the daemon" would ask itself.

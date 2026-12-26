@@ -5,7 +5,7 @@ use std::time::Instant;
 use sonolux_core::config::{Mode, X11WindowType};
 use winit::event_loop::{ActiveEventLoop, ControlFlow};
 
-use super::{App, Flavor, MONITOR_POLL};
+use super::{App, MONITOR_POLL};
 use crate::handler::{AppHandler, SurfaceContext};
 use crate::pacing::earliest;
 use crate::types::{DrawResult, SurfaceId};
@@ -13,7 +13,7 @@ use crate::types::{DrawResult, SurfaceId};
 impl<E: Send + 'static, H: AppHandler<E>> App<E, H> {
     pub(super) fn draw(&mut self, id: SurfaceId) {
         let now = Instant::now();
-        let App { surfaces, handler, x11, next_idle_tick, opts, .. } = self;
+        let App { surfaces, handler, helper, next_idle_tick, opts, .. } = self;
         let Some(s) = surfaces.get_mut(&id) else { return };
         s.redraw_requested = false;
         let Some(gl) = s.gl.as_ref() else { return };
@@ -54,19 +54,19 @@ impl<E: Send + 'static, H: AppHandler<E>> App<E, H> {
         }
         if s.reapply_input_at.is_some_and(|t| now >= t) {
             s.reapply_input_at = None;
-            if let (Some(xid), Some(x11)) = (s.xid, x11.as_ref()) {
-                let _ = x11.set_click_through(xid);
+            if let (Some(handle), Some(helper)) = (s.handle, helper.as_ref()) {
+                let _ = helper.set_click_through(handle);
             }
         }
         // Some WMs ignore _NET_WM_STATE set before mapping: ask again once.
         // Unmanaged windows: make sure winit's map-and-raise did not win.
         if !s.hints_reasserted {
             s.hints_reasserted = true;
-            if let (Some(kind), Some(xid), Some(x11)) = (s.x11_kind, s.xid, x11.as_ref()) {
+            if let (Some(kind), Some(handle), Some(helper)) = (s.x11_kind, s.handle, helper.as_ref()) {
                 let _ = if kind == X11WindowType::OverrideRedirect {
-                    x11.restack(xid, s.spec.layer)
+                    helper.restack(handle, s.spec.layer)
                 } else {
-                    x11.reassert_desktop_state(xid, s.spec.layer)
+                    helper.reassert_desktop_state(handle, s.spec.layer)
                 };
             }
         }
@@ -105,7 +105,7 @@ impl<E: Send + 'static, H: AppHandler<E>> App<E, H> {
                 }
             }
         }
-        if self.flavor == Flavor::Wayland {
+        if !self.flavor.has_helper() {
             let due = *self.next_monitor_poll.get_or_insert(now + MONITOR_POLL);
             if now >= due {
                 self.next_monitor_poll = Some(now + MONITOR_POLL);
@@ -140,8 +140,8 @@ impl<E: Send + 'static, H: AppHandler<E>> App<E, H> {
         for id in ids {
             self.destroy(id);
         }
-        if let (Some(w), Some(x11)) = (self.watcher.take(), &self.x11) {
-            x11.stop_watcher(w.ctl);
+        if let (Some(w), Some(helper)) = (self.watcher.take(), &self.helper) {
+            helper.stop_watcher(w.ctl);
             w.join();
         }
     }

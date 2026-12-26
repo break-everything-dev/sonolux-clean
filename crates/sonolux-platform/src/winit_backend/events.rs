@@ -22,11 +22,11 @@ impl<E: Send + 'static, H: AppHandler<E>> App<E, H> {
             Command::SetFullscreen(id, on) => self.set_fullscreen(id, on),
             Command::Wake => self.resume_all(),
             Command::Quit => self.quit = true,
-            Command::Internal(Internal::X11ActiveFullscreen(rect)) => {
+            Command::Internal(Internal::ActiveFullscreen(rect)) => {
                 self.active_fullscreen = rect;
                 self.update_occlusion(rect);
             }
-            Command::Internal(Internal::X11Outputs(monitors)) => self.x11_outputs_changed(el, monitors),
+            Command::Internal(Internal::Outputs(monitors)) => self.outputs_changed(el, monitors),
         }
     }
 
@@ -49,8 +49,8 @@ impl<E: Send + 'static, H: AppHandler<E>> App<E, H> {
         }
         s.mode = mode;
         s.force_draw = true;
-        if let (Some(xid), Some(x11)) = (s.xid, &self.x11) {
-            let _ = x11.set_bypass_compositor(xid, u32::from(on));
+        if let (Some(handle), Some(helper)) = (s.handle, &self.helper) {
+            let _ = helper.set_bypass_compositor(handle, u32::from(on));
         }
         if !on && self.cursor.disarm() {
             s.window.set_cursor_visible(true);
@@ -83,9 +83,15 @@ impl<E: Send + 'static, H: AppHandler<E>> App<E, H> {
                     self.handler.surface_resized(id, size);
                 }
             }
-            WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
+            WindowEvent::ScaleFactorChanged { scale_factor, mut inner_size_writer } => {
                 if let Some(s) = self.surfaces.get_mut(&id) {
                     s.scale = scale_factor;
+                    // Windows also sends this when a window opens on a
+                    // monitor with another scale, and would resize it: a
+                    // desktop surface has the size its monitor gives it.
+                    if cfg!(windows) && s.mode == Mode::Desktop {
+                        let _ = inner_size_writer.request_inner_size(s.window.inner_size());
+                    }
                 }
             }
             WindowEvent::KeyboardInput { event, .. }

@@ -8,14 +8,17 @@
 //! spin, and reconnect with exponential backoff when the server goes away.
 //! Dropping a [`Capture`] stops the thread.
 
+#[cfg(unix)]
 mod fifo;
 #[cfg(feature = "file")]
 mod file;
-#[cfg(feature = "pipewire")]
+#[cfg(all(unix, feature = "pipewire"))]
 pub(crate) mod pipewire;
-#[cfg(feature = "pulse")]
+#[cfg(all(unix, feature = "pulse"))]
 pub(crate) mod pulse;
 mod synthetic;
+#[cfg(windows)]
+pub(crate) mod wasapi;
 
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Condvar, Mutex, MutexGuard};
@@ -44,7 +47,7 @@ const MAX_SOURCE_CHANNELS: usize = 64;
 /// What a capture is doing, for status displays and `sonolux doctor`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CaptureStatus {
-    /// Backend in use: `pipewire`, `pulse`, `fifo`, `file` or `synthetic`.
+    /// Backend in use: `pipewire`, `pulse`, `wasapi`, `fifo`, `file` or `synthetic`.
     pub backend: String,
     /// Human-readable source (device, monitor, FIFO path or file).
     pub device: String,
@@ -83,7 +86,7 @@ pub(crate) struct Shared {
     last_sound_ms: AtomicU64,
     dropped: AtomicU64,
     start: Instant,
-    #[cfg(feature = "pipewire")]
+    #[cfg(all(unix, feature = "pipewire"))]
     pw_waker: Mutex<Option<::pipewire::channel::Sender<()>>>,
 }
 
@@ -113,7 +116,7 @@ impl Shared {
             last_sound_ms: AtomicU64::new(0),
             dropped: AtomicU64::new(0),
             start: Instant::now(),
-            #[cfg(feature = "pipewire")]
+            #[cfg(all(unix, feature = "pipewire"))]
             pw_waker: Mutex::new(None),
         }
     }
@@ -121,7 +124,7 @@ impl Shared {
     fn request_stop(&self) {
         *lock(&self.stop) = true;
         self.stop_cv.notify_all();
-        #[cfg(feature = "pipewire")]
+        #[cfg(all(unix, feature = "pipewire"))]
         if let Some(waker) = lock(&self.pw_waker).take() {
             // The loop may already be gone; nothing else to do then.
             let _ = waker.send(());
@@ -175,7 +178,7 @@ impl Sink {
     }
 
     /// Shared state (for backend-specific wake-up hooks).
-    #[cfg_attr(not(feature = "pipewire"), allow(dead_code))]
+    #[cfg_attr(not(all(unix, feature = "pipewire")), allow(dead_code))]
     pub fn shared(&self) -> &Arc<Shared> {
         &self.shared
     }
@@ -251,7 +254,7 @@ impl Sink {
     }
 
     /// Push interleaved little-endian `f32` bytes.
-    #[cfg_attr(not(any(feature = "pipewire", feature = "pulse")), allow(dead_code))]
+    #[cfg_attr(not(any(windows, feature = "pipewire", feature = "pulse")), allow(dead_code))]
     pub fn push_f32le(&mut self, bytes: &[u8], channels: usize) {
         if channels == 0 {
             return;
@@ -264,6 +267,7 @@ impl Sink {
     }
 
     /// Push interleaved little-endian signed 16-bit bytes.
+    #[cfg_attr(not(unix), allow(dead_code))]
     pub fn push_s16le(&mut self, bytes: &[u8], channels: usize) {
         if channels == 0 {
             return;
@@ -324,30 +328,38 @@ pub fn backend_name(kind: AudioBackendKind) -> &'static str {
         AudioBackendKind::Auto => "auto",
         AudioBackendKind::Pulse => "pulse",
         AudioBackendKind::Pipewire => "pipewire",
+        AudioBackendKind::Wasapi => "wasapi",
         AudioBackendKind::Fifo => "fifo",
         AudioBackendKind::File => "file",
         AudioBackendKind::Synthetic => "synthetic",
     }
 }
 
+/// Resolve `auto`: Windows has one way to hear what is playing.
+#[cfg(windows)]
+fn resolve_auto() -> Result<AudioBackendKind, AudioError> {
+    Ok(AudioBackendKind::Wasapi)
+}
+
 /// Resolve `auto` to a concrete backend: native PipeWire if a PipeWire
 /// server answers, else PulseAudio (also works through pipewire-pulse).
+#[cfg(not(windows))]
 #[allow(clippy::vec_init_then_push)] // pushes are feature-dependent
 fn resolve_auto() -> Result<AudioBackendKind, AudioError> {
     let mut reasons = Vec::new();
-    #[cfg(feature = "pipewire")]
+    #[cfg(all(unix, feature = "pipewire"))]
     match pipewire::probe() {
         Ok(_) => return Ok(AudioBackendKind::Pipewire),
         Err(e) => reasons.push(format!("pipewire: {e}")),
     }
-    #[cfg(not(feature = "pipewire"))]
+    #[cfg(not(all(unix, feature = "pipewire")))]
     reasons.push("pipewire: not compiled in".to_owned());
-    #[cfg(feature = "pulse")]
+    #[cfg(all(unix, feature = "pulse"))]
     match pulse::probe() {
         Ok(_) => return Ok(AudioBackendKind::Pulse),
         Err(e) => reasons.push(format!("pulse: {e}")),
     }
-    #[cfg(not(feature = "pulse"))]
+    #[cfg(not(all(unix, feature = "pulse")))]
     reasons.push("pulse: not compiled in".to_owned());
     Err(AudioError::NoBackend(reasons.join("; ")))
 }
@@ -369,7 +381,14 @@ impl Capture {
         let runner: Runner = match backend {
             AudioBackendKind::Auto => return Err(AudioError::NoBackend("auto did not resolve".into())),
             AudioBackendKind::Synthetic => Box::new(move |sink| synthetic::run(&cfg, sink)),
+            #[cfg(unix)]
             AudioBackendKind::Fifo => Box::new(move |sink| fifo::run(&cfg, sink)),
+            #[cfg(not(unix))]
+            AudioBackendKind::Fifo => return Err(AudioError::NotCompiled("fifo")),
+            #[cfg(windows)]
+            AudioBackendKind::Wasapi => Box::new(move |sink| wasapi::run(&cfg, sink)),
+            #[cfg(not(windows))]
+            AudioBackendKind::Wasapi => return Err(AudioError::NotCompiled("wasapi")),
             #[cfg(feature = "file")]
             AudioBackendKind::File => {
                 let path = cfg.file.clone().ok_or_else(|| {
@@ -381,13 +400,13 @@ impl Capture {
             }
             #[cfg(not(feature = "file"))]
             AudioBackendKind::File => return Err(AudioError::NotCompiled("file")),
-            #[cfg(feature = "pulse")]
+            #[cfg(all(unix, feature = "pulse"))]
             AudioBackendKind::Pulse => Box::new(move |sink| pulse::run(&cfg, sink)),
-            #[cfg(not(feature = "pulse"))]
+            #[cfg(not(all(unix, feature = "pulse")))]
             AudioBackendKind::Pulse => return Err(AudioError::NotCompiled("pulse")),
-            #[cfg(feature = "pipewire")]
+            #[cfg(all(unix, feature = "pipewire"))]
             AudioBackendKind::Pipewire => Box::new(move |sink| pipewire::run(&cfg, sink)),
-            #[cfg(not(feature = "pipewire"))]
+            #[cfg(not(all(unix, feature = "pipewire")))]
             AudioBackendKind::Pipewire => return Err(AudioError::NotCompiled("pipewire")),
         };
 

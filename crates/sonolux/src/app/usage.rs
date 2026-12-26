@@ -30,6 +30,11 @@ const MAX_SHARES: usize = 16;
 const REPORT_BUDGET: usize = 900 << 10;
 
 /// CPU time of this process, all threads, seconds.
+#[cfg(windows)]
+pub use sonolux_core::windows::process_cpu_secs;
+
+/// CPU time of this process, all threads, seconds.
+#[cfg(unix)]
 pub fn process_cpu_secs() -> Option<f64> {
     let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
     // SAFETY: clock_gettime only writes the timespec we pass, which is valid
@@ -482,7 +487,7 @@ mod tests {
         m.flush();
         assert!(!m.pending.is_empty(), "kept for later");
         assert!(!path.exists());
-        lock.unlock().unwrap();
+        drop(lock);
         m.flush();
         assert!(m.pending.is_empty());
         assert!(path.exists());
@@ -492,7 +497,11 @@ mod tests {
 
     #[test]
     fn an_unwritable_place_is_reported_once_and_never_panics() {
+        #[cfg(unix)]
         let path = PathBuf::from("/proc/sonolux-cannot-exist/usage.json");
+        // No file can have a name like this.
+        #[cfg(windows)]
+        let path = PathBuf::from(r"C:\sonolux|cannot|exist\usage.json");
         let mut m = UsageMeter::new(Some(path));
         m.frame("bars", 8, 8, true);
         m.flush();

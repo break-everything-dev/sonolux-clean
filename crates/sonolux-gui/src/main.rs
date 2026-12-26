@@ -3,6 +3,9 @@
 //! A small egui window that talks to the Sonolux daemon over its IPC socket.
 //! It never renders visualizations itself.
 
+// No console window next to the panel.
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
 mod app;
 mod meter;
 mod pages;
@@ -38,6 +41,10 @@ struct Cli {
     /// Daemon socket (default: the per-user runtime socket).
     #[arg(long, value_name = "PATH", env = "SONOLUX_SOCKET")]
     socket: Option<std::path::PathBuf>,
+    /// Start the visualizer in the background instead of opening the panel
+    /// (what Windows runs at sign-in: no console window shows up).
+    #[arg(long, hide = !cfg!(windows))]
+    start_visualizer: bool,
 }
 
 fn parse_page(s: &str) -> Result<Page, String> {
@@ -63,7 +70,18 @@ fn gpu_mode() -> GpuMode {
     sonolux_core::config::Config::load(&path).map(|c| c.render.gpu).unwrap_or_default()
 }
 
+/// Started from a terminal, the panel prints its messages there (a program
+/// with a window has no console of its own on Windows).
+#[cfg(windows)]
+fn use_the_terminal() {
+    use windows_sys::Win32::System::Console::{AttachConsole, ATTACH_PARENT_PROCESS};
+    // SAFETY: no preconditions; it fails when there is no terminal.
+    unsafe { AttachConsole(ATTACH_PARENT_PROCESS) };
+}
+
 fn main() -> anyhow::Result<()> {
+    #[cfg(windows)]
+    use_the_terminal();
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
@@ -74,10 +92,13 @@ fn main() -> anyhow::Result<()> {
         .with_writer(std::io::stderr)
         .init();
     let cli = Cli::parse();
+    if cli.start_visualizer {
+        return system::start_daemon(cli.socket).map_err(|e| anyhow::anyhow!("cannot start Sonolux: {e}"));
+    }
     // Before any thread exists (and before OpenGL loads): the panel draws
     // where the visualizer would (`render.gpu`, or `SONOLUX_GPU` from
     // `sonolux --gpu ... gui`).
-    if gpu_mode() == GpuMode::Software {
+    if sonolux_core::graphics::SOFTWARE_AVAILABLE && gpu_mode() == GpuMode::Software {
         sonolux_core::graphics::use_software_rendering();
     }
     let options = Options { page: cli.page, appearance: cli.theme, socket: cli.socket };

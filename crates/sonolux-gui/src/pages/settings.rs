@@ -6,6 +6,7 @@ use std::time::Duration;
 use eframe::egui::{self, Align, Layout, RichText, Ui};
 use sonolux_core::config::{AudioBackendKind, Config, GpuMode, HiDpi};
 use sonolux_core::ipc::{GraphicsStatus, Request};
+use sonolux_core::paths::tilde;
 
 use super::{advanced, rotation};
 use crate::app::{page_header, SonoluxApp, SHORTCUTS};
@@ -17,6 +18,20 @@ use crate::widgets::{self, Kind};
 /// What a palette made from one colour looks like.
 pub(super) const OWN_COLOR_HELP: &str = "A palette of shades and tints made from it.";
 
+/// The sound sources this system has.
+#[cfg(unix)]
+const BACKENDS: &[AudioBackendKind] = &[
+    AudioBackendKind::Auto,
+    AudioBackendKind::Pipewire,
+    AudioBackendKind::Pulse,
+    AudioBackendKind::Fifo,
+    AudioBackendKind::File,
+    AudioBackendKind::Synthetic,
+];
+#[cfg(windows)]
+const BACKENDS: &[AudioBackendKind] =
+    &[AudioBackendKind::Auto, AudioBackendKind::Wasapi, AudioBackendKind::File, AudioBackendKind::Synthetic];
+
 fn backend_label(b: AudioBackendKind) -> &'static str {
     match b {
         AudioBackendKind::Auto => "Automatic",
@@ -24,6 +39,7 @@ fn backend_label(b: AudioBackendKind) -> &'static str {
         AudioBackendKind::Pipewire => "PipeWire",
         AudioBackendKind::Fifo => "Named pipe (MPD)",
         AudioBackendKind::File => "Audio file",
+        AudioBackendKind::Wasapi => "Windows sound",
         AudioBackendKind::Synthetic => "Test signal",
     }
 }
@@ -303,14 +319,7 @@ fn audio_card(ui: &mut Ui, tokens: &Tokens, cfg: &mut Config) -> bool {
                     .selected_text(backend_label(before))
                     .width(ui.available_width() - 4.0)
                     .show_ui(ui, |ui| {
-                        for b in [
-                            AudioBackendKind::Auto,
-                            AudioBackendKind::Pipewire,
-                            AudioBackendKind::Pulse,
-                            AudioBackendKind::Fifo,
-                            AudioBackendKind::File,
-                            AudioBackendKind::Synthetic,
-                        ] {
+                        for b in BACKENDS.iter().copied() {
                             ui.selectable_value(&mut cfg.audio.backend, b, backend_label(b));
                         }
                     });
@@ -318,7 +327,10 @@ fn audio_card(ui: &mut Ui, tokens: &Tokens, cfg: &mut Config) -> bool {
             },
         );
         match cfg.audio.backend {
-            AudioBackendKind::Auto | AudioBackendKind::Pulse | AudioBackendKind::Pipewire => {
+            AudioBackendKind::Auto
+            | AudioBackendKind::Pulse
+            | AudioBackendKind::Pipewire
+            | AudioBackendKind::Wasapi => {
                 changed |=
                     widgets::setting_row(ui, tokens, "Device", "Leave empty for the default output.", |ui| {
                         let mut text = cfg.audio.device.clone().unwrap_or_default();
@@ -447,20 +459,36 @@ fn performance_card(
         ui.set_width(ui.available_width());
         widgets::section(ui, tokens, "Performance", "Lower values save power on laptops.");
         let r = &mut cfg.render;
-        changed |= widgets::setting_row(
+        // Windows has no renderer for the processor, and it picks the GPU.
+        #[cfg(windows)]
+        widgets::setting_row(
             ui,
             tokens,
-            "Use the GPU",
-            "On draws with the GPU your desktop uses (on a laptop with two, usually the built-in \
-             one, which uses least power). Off draws on the processor instead and leaves the GPU \
-             alone (uses more CPU). The visualizer switches at once, this panel when it next opens.",
+            "Graphics card",
+            "Windows chooses which one an app uses. To change it, open Windows Settings > System > \
+             Display > Graphics, and add sonolux.exe.",
             |ui| {
-                let mut on = r.gpu == GpuMode::Auto;
-                let resp = widgets::toggle(ui, tokens, &mut on);
-                r.gpu = if on { GpuMode::Auto } else { GpuMode::Software };
-                resp.changed()
+                if widgets::button(ui, tokens, Kind::Secondary, Some(Icon::External), "Open").clicked() {
+                    system::open_graphics_settings();
+                }
             },
         );
+        if cfg!(unix) {
+            changed |= widgets::setting_row(
+                ui,
+                tokens,
+                "Use the GPU",
+                "On draws with the GPU your desktop uses (on a laptop with two, usually the built-in \
+                 one, which uses least power). Off draws on the processor instead and leaves the GPU \
+                 alone (uses more CPU). The visualizer switches at once, this panel when it next opens.",
+                |ui| {
+                    let mut on = r.gpu == GpuMode::Auto;
+                    let resp = widgets::toggle(ui, tokens, &mut on);
+                    r.gpu = if on { GpuMode::Auto } else { GpuMode::Software };
+                    resp.changed()
+                },
+            );
+        }
         if let Some(g) = graphics {
             graphics_note(ui, tokens, g, r.gpu);
             ui.add_space(space::S);
@@ -503,23 +531,26 @@ fn performance_card(
                 .changed()
             },
         );
-        changed |= widgets::setting_row(
-            ui,
-            tokens,
-            "High-DPI screens",
-            "Automatic draws every pixel on the GPU. With software rendering it draws at \
-             the desktop's size and the compositor scales it up: a quarter of the work at 200%. \
-             Wayland (KDE, sway, Hyprland...). Applies after a restart.",
-            |ui| {
-                // Right to left: the first option ends up on the right.
-                widgets::segmented(
-                    ui,
-                    tokens,
-                    &[(HiDpi::Logical, "Desktop size"), (HiDpi::Full, "Every pixel"), (HiDpi::Auto, "Automatic")],
-                    &mut r.hidpi,
-                )
-            },
-        );
+        // Only Wayland lets a program draw fewer pixels than the screen has.
+        if cfg!(unix) {
+            changed |= widgets::setting_row(
+                ui,
+                tokens,
+                "High-DPI screens",
+                "Automatic draws every pixel on the GPU. With software rendering it draws at \
+                 the desktop's size and the compositor scales it up: a quarter of the work at 200%. \
+                 Wayland (KDE, sway, Hyprland...). Applies after a restart.",
+                |ui| {
+                    // Right to left: the first option ends up on the right.
+                    widgets::segmented(
+                        ui,
+                        tokens,
+                        &[(HiDpi::Logical, "Desktop size"), (HiDpi::Full, "Every pixel"), (HiDpi::Auto, "Automatic")],
+                        &mut r.hidpi,
+                    )
+                },
+            );
+        }
         changed |= widgets::setting_row(
             ui,
             tokens,
@@ -534,21 +565,16 @@ fn performance_card(
             ui,
             tokens,
             "Pause behind full-screen apps",
-            "Desktop layers pause while a game or video is full screen (X11).",
+            if cfg!(windows) {
+                "Desktop layers pause while a game or video is full screen."
+            } else {
+                "Desktop layers pause while a game or video is full screen (X11)."
+            },
             |ui| widgets::toggle(ui, tokens, &mut r.pause_on_fullscreen_app).changed(),
         );
     });
     ui.add_space(space::L);
     changed
-}
-
-/// Show `$HOME/...` paths as `~/...`.
-fn tilde(path: &std::path::Path) -> String {
-    let home = std::env::var_os("HOME").filter(|h| !h.is_empty()).map(std::path::PathBuf::from);
-    match home.as_deref().and_then(|h| path.strip_prefix(h).ok()) {
-        Some(rest) => format!("~/{}", rest.display()),
-        None => path.display().to_string(),
-    }
 }
 
 #[cfg(test)]

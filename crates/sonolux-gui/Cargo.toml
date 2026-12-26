@@ -28,9 +28,15 @@ eframe = { version = "0.33", default-features = false, features = ["glow", "wayl
 # Thumbnails: JPEG from `sonolux render --thumbnails`, PNG from user presets.
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = ["Win32_System_Console"] }
+
 [dev-dependencies]
 # The mock daemon example serves the real built-in preset metadata.
 sonolux-core = { path = "../sonolux-core", version = "0.1.0", features = ["builtin-presets"] }
+
+[target.'cfg(windows)'.build-dependencies]
+winresource.workspace = true
 
 [lints]
 workspace = true

@@ -9,6 +9,14 @@ use x11rb::protocol::xproto::{AtomEnum, ConnectionExt as _, Window};
 use crate::error::PlatformError;
 use crate::spec::Rect;
 
+/// The name the winit backend uses on every system (see `crate::native`).
+pub(crate) use X11Monitor as Monitor;
+
+/// A monitor's name for people: here, the one the X server gives.
+pub(crate) fn short_name(name: &str) -> &str {
+    name
+}
+
 /// A monitor with its exact pixel rectangle on the X screen (X11 has no
 /// logical coordinates; `info.x/y` are pixels divided by the scale).
 #[derive(Debug, Clone, PartialEq)]

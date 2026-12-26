@@ -19,7 +19,7 @@ pub(crate) fn offline(library: PresetLibrary) -> Option<OfflineRenderer> {
         RenderSettings { seed: Some(1), ..Default::default() },
     ) {
         Ok(r) => Some(r),
-        Err(RenderError::Egl(e)) => {
+        Err(RenderError::Context(e)) => {
             eprintln!("skipping GL test: {e}");
             None
         }

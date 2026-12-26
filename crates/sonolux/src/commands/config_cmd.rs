@@ -223,6 +223,7 @@ fn editor() -> String {
         .iter()
         .filter_map(|v| std::env::var(v).ok())
         .find(|v| !v.trim().is_empty())
+        .or_else(|| cfg!(windows).then(|| "notepad".to_owned()))
         .or_else(|| ["nano", "vi"].iter().find(|e| super::find_in_path(e).is_some()).map(|e| (*e).to_owned()))
         .unwrap_or_else(|| "vi".to_owned())
 }
@@ -233,13 +234,18 @@ fn edit(global: &GlobalArgs, path: &Path) -> Result<()> {
     }
     let editor = editor();
     // $EDITOR may contain arguments ("code --wait"): let the shell split it.
-    let status = Command::new("sh")
-        .arg("-c")
-        .arg(format!("{editor} \"$1\""))
-        .arg("sonolux")
-        .arg(path)
-        .status()
-        .with_context(|| format!("cannot start editor {editor:?}"))?;
+    #[cfg(unix)]
+    let mut command = Command::new("sh");
+    #[cfg(unix)]
+    command.arg("-c").arg(format!("{editor} \"$1\"")).arg("sonolux").arg(path);
+    #[cfg(windows)]
+    let mut command = Command::new("cmd");
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::raw_arg(
+        &mut command,
+        format!("/d /s /c \"{editor} \"{}\"\"", path.display()),
+    );
+    let status = command.status().with_context(|| format!("cannot start editor {editor:?}"))?;
     if !status.success() {
         bail!("the editor exited with {status}");
     }

@@ -1,5 +1,5 @@
-//! Creating and destroying surfaces: the winit window (with X11 desktop
-//! hints applied before it is mapped), its GL surface, and the hand-off to
+//! Creating and destroying surfaces: the winit window (with the desktop
+//! hints of the system), its GL surface, and the hand-off to
 //! the application.
 
 use std::time::{Duration, Instant};
@@ -8,18 +8,23 @@ use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use sonolux_core::config::{Mode, X11WindowType};
 use winit::dpi::{LogicalSize, PhysicalPosition, PhysicalSize};
 use winit::event_loop::ActiveEventLoop;
+#[cfg(windows)]
+use winit::platform::windows::{IconExtWindows, WindowAttributesExtWindows};
+#[cfg(unix)]
 use winit::platform::x11::{WindowAttributesExtX11, WindowType};
 use winit::window::{Fullscreen, Window, WindowAttributes};
 
-use super::{App, Flavor, WSurf};
+#[cfg(unix)]
+use super::Flavor;
+use super::{App, WSurf};
 use crate::error::PlatformError;
 use crate::gl::{GlTarget, GL_REQUIRED};
 use crate::handler::{AppHandler, SurfaceContext};
+use crate::native::outputs::{short_name, Monitor};
+use crate::native::resolve_x11_window_type;
 use crate::pacing::{DoubleClick, FrameTimer};
 use crate::spec::{desktop_rect, Rect, SurfaceSpec};
 use crate::types::{Size, SurfaceId};
-use crate::x11::outputs::X11Monitor;
-use crate::x11::{resolve_x11_window_type, X11Helper};
 
 impl<E: Send + 'static, H: AppHandler<E>> App<E, H> {
     pub(super) fn create(&mut self, el: &ActiveEventLoop, id: SurfaceId, spec: SurfaceSpec) {
@@ -68,15 +73,21 @@ impl<E: Send + 'static, H: AppHandler<E>> App<E, H> {
                 return Err(PlatformError::Unsupported("stream instances have no surface".into()));
             }
         };
-        let window = glutin_winit::finalize_window(el, attrs, &config).map_err(PlatformError::x11)?;
+        let window = glutin_winit::finalize_window(el, attrs, &config).map_err(PlatformError::window)?;
         let raw = window.window_handle().map_err(PlatformError::gl)?.as_raw();
-        let xid = match raw {
+        let handle = match raw {
+            #[cfg(unix)]
             RawWindowHandle::Xlib(h) => Some(h.window as u32),
+            #[cfg(unix)]
             RawWindowHandle::Xcb(h) => Some(h.window.get()),
+            #[cfg(windows)]
+            RawWindowHandle::Win32(h) => Some(h.hwnd.get()),
             _ => None,
         };
-        if let (Some((kind, _)), Some(xid), Some(x11)) = (&desktop, xid, &self.x11) {
-            if let Err(e) = x11.prepare_desktop(xid, *kind, spec.layer, spec.click_through) {
+        // (On Windows after mapping: see `map_desktop`.)
+        let first = desktop.as_ref().filter(|_| cfg!(unix));
+        if let (Some((kind, _)), Some(handle), Some(helper)) = (first, handle, &self.helper) {
+            if let Err(e) = helper.prepare_desktop(handle, *kind, spec.layer, spec.click_through) {
                 tracing::warn!("{id}: desktop hints incomplete: {e}");
             }
         }
@@ -92,22 +103,22 @@ impl<E: Send + 'static, H: AppHandler<E>> App<E, H> {
             && spec.mode != Mode::Desktop
             && !self.surfaces.values().any(|s| s.mode != Mode::Desktop);
         gl.set_vsync(vsync);
-        if let (Some(xid), Some(x11), Mode::Fullscreen) = (xid, &self.x11, spec.mode) {
-            let _ = x11.set_bypass_compositor(xid, 1);
+        if let (Some(handle), Some(helper), Mode::Fullscreen) = (handle, &self.helper, spec.mode) {
+            let _ = helper.set_bypass_compositor(handle, 1);
         }
 
         let (x11_kind, monitor) = desktop.unzip();
         let output_name = monitor
             .as_ref()
             .map(|m| m.info.name.clone())
-            .or_else(|| window.current_monitor().and_then(|m| m.name()))
+            .or_else(|| self.monitor_name(&window))
             .or_else(|| spec.output.clone());
         let surf = WSurf {
             gl: Some(gl),
             scale: window.scale_factor(),
             window,
             mode: spec.mode,
-            xid,
+            handle,
             x11_kind,
             monitor,
             output_name,
@@ -146,15 +157,15 @@ impl<E: Send + 'static, H: AppHandler<E>> App<E, H> {
         Ok(())
     }
 
-    /// Attributes of an X11 desktop window: unmapped (hints first), ARGB,
+    /// Attributes of a desktop window: unmapped (hints first), ARGB,
     /// undecorated, placed on its monitor, typed for the window manager.
     fn desktop_attributes(
         &self,
         attrs: WindowAttributes,
         id: SurfaceId,
         spec: &SurfaceSpec,
-    ) -> Result<(WindowAttributes, X11WindowType, X11Monitor), PlatformError> {
-        if self.flavor != Flavor::X11 {
+    ) -> Result<(WindowAttributes, X11WindowType, Monitor), PlatformError> {
+        if !self.flavor.has_helper() {
             return Err(PlatformError::Unsupported(
                 "desktop mode needs layer-shell or X11/XWayland (backend \"x11\")".into(),
             ));
@@ -163,26 +174,36 @@ impl<E: Send + 'static, H: AppHandler<E>> App<E, H> {
             .pick_monitor(spec)
             .ok_or_else(|| PlatformError::Unsupported(format!("output {:?} not found", spec.output)))?;
         let kind = resolve_x11_window_type(spec.x11_window_type, self.wm_name.as_deref(), spec.layer);
-        let work_area = self.x11.as_ref().and_then(X11Helper::work_area);
+        let work_area = self.helper.as_ref().and_then(|h| h.work_area(&monitor));
         let rect = desktop_px_rect(spec, &monitor, work_area);
-        let wtype = match kind {
-            X11WindowType::NormalBelow | X11WindowType::Auto => WindowType::Normal,
-            X11WindowType::Dock => WindowType::Dock,
-            X11WindowType::Desktop | X11WindowType::OverrideRedirect => WindowType::Desktop,
-        };
-        let app_id = &self.opts.app_id;
         let attrs = attrs
             .with_visible(false)
             .with_decorations(false)
             .with_transparent(true)
             .with_resizable(false)
             .with_position(PhysicalPosition::new(rect.x, rect.y))
-            .with_inner_size(PhysicalSize::new(rect.width, rect.height))
-            .with_name(app_id.clone(), format!("{app_id}-desktop"))
-            .with_x11_window_type(vec![wtype])
-            .with_override_redirect(kind == X11WindowType::OverrideRedirect);
+            .with_inner_size(PhysicalSize::new(rect.width, rect.height));
+        #[cfg(unix)]
+        let attrs = {
+            let wtype = match kind {
+                X11WindowType::NormalBelow | X11WindowType::Auto => WindowType::Normal,
+                X11WindowType::Dock => WindowType::Dock,
+                X11WindowType::Desktop | X11WindowType::OverrideRedirect => WindowType::Desktop,
+            };
+            let app_id = &self.opts.app_id;
+            attrs
+                .with_name(app_id.clone(), format!("{app_id}-desktop"))
+                .with_x11_window_type(vec![wtype])
+                .with_override_redirect(kind == X11WindowType::OverrideRedirect)
+        };
+        #[cfg(windows)]
+        let attrs = attrs
+            .with_active(false)
+            .with_skip_taskbar(true)
+            .with_undecorated_shadow(false)
+            .with_drag_and_drop(false);
         tracing::info!(
-            "{id}: X11 desktop window {}x{}+{}+{} on {} as {kind:?} (WM: {})",
+            "{id}: desktop window {}x{}+{}+{} on {} as {kind:?} (WM: {})",
             rect.width,
             rect.height,
             rect.x,
@@ -193,13 +214,12 @@ impl<E: Send + 'static, H: AppHandler<E>> App<E, H> {
         Ok((attrs, kind, monitor))
     }
 
-    /// Attributes of a normal window, centred on its monitor on X11.
+    /// Attributes of a normal window, centred on its monitor where we know it.
     fn window_attributes(&self, attrs: WindowAttributes, spec: &SurfaceSpec) -> WindowAttributes {
         let (w, h) = spec.window_size;
         let mut attrs = attrs.with_inner_size(LogicalSize::new(w, h));
-        if self.flavor == Flavor::X11 {
-            let app_id = &self.opts.app_id;
-            attrs = attrs.with_name(app_id.clone(), app_id.clone());
+        attrs = self.named(attrs);
+        if self.flavor.has_helper() {
             if let Some(m) = self.pick_monitor(spec) {
                 let pw = (f64::from(w) * m.info.scale) as i32;
                 let ph = (f64::from(h) * m.info.scale) as i32;
@@ -222,15 +242,30 @@ impl<E: Send + 'static, H: AppHandler<E>> App<E, H> {
         let monitor = Self::find_monitor_handle(el, spec.output.as_deref())
             .or_else(|| el.primary_monitor())
             .or_else(|| el.available_monitors().next());
-        let mut attrs = attrs.with_fullscreen(Some(Fullscreen::Borderless(monitor)));
+        self.named(attrs.with_fullscreen(Some(Fullscreen::Borderless(monitor))))
+    }
+
+    /// The X11 window class of windows and full-screen surfaces.
+    fn named(&self, attrs: WindowAttributes) -> WindowAttributes {
+        #[cfg(unix)]
         if self.flavor == Flavor::X11 {
             let app_id = &self.opts.app_id;
-            attrs = attrs.with_name(app_id.clone(), app_id.clone());
+            return attrs.with_name(app_id.clone(), app_id.clone());
         }
+        #[cfg(windows)]
+        let attrs = attrs
+            // The icon of the program (`crates/sonolux/build.rs`), if it has one.
+            .with_window_icon(winit::window::Icon::from_resource(1, None).ok())
+            .with_drag_and_drop(false);
         attrs
     }
 
-    /// Map a new desktop window and finish its X11 set-up (no-op for other
+    /// The name of the monitor `window` is on, as in the output list.
+    fn monitor_name(&self, window: &Window) -> Option<String> {
+        window.current_monitor()?.name().map(|name| short_name(&name).to_owned())
+    }
+
+    /// Map a new desktop window and finish its set-up (no-op for other
     /// surfaces).
     fn map_desktop(&mut self, id: SurfaceId) -> Result<(), PlatformError> {
         let Some(s) = self.surfaces.get_mut(&id) else { return Ok(()) };
@@ -240,14 +275,28 @@ impl<E: Send + 'static, H: AppHandler<E>> App<E, H> {
         // managed windows per _NET_WM_STATE, unmanaged ones we restack
         // here and again after the first frame (cross-connection order).
         s.window.set_visible(true);
-        if let (Some(xid), Some(x11)) = (s.xid, &self.x11) {
-            if kind == X11WindowType::OverrideRedirect {
-                x11.restack(xid, s.spec.layer)?;
+        #[cfg(windows)]
+        if let (Some(handle), Some(helper), Some(display), Some(config), Some(gl)) =
+            (s.handle, &self.helper, &self.gl_display, &self.transparent_config, &s.gl)
+        {
+            if helper.copies_frames(display, config) {
+                gl.show_through(crate::native::blend::FrameCopy::new(handle), s.size);
             }
-            let keep_on_top = kind == X11WindowType::OverrideRedirect && crate::x11::above(s.spec.layer);
+            let _ = gl.make_current();
+        }
+        if let (Some(handle), Some(helper)) = (s.handle, &self.helper) {
+            if cfg!(windows) {
+                // winit sets all of a window's styles when it shows it, so
+                // ours come last.
+                helper.prepare_desktop(handle, kind, s.spec.layer, s.spec.click_through)?;
+            }
+            if kind == X11WindowType::OverrideRedirect {
+                helper.restack(handle, s.spec.layer)?;
+            }
+            let keep_on_top = kind == X11WindowType::OverrideRedirect && crate::native::above(s.spec.layer);
             match (&self.watcher, s.spec.click_through) {
                 (Some(w), click_through) if click_through || keep_on_top => {
-                    x11.watch_window(w.ctl, xid, click_through, keep_on_top)
+                    helper.watch_window(w.ctl, handle, click_through, keep_on_top)
                 }
                 // Without the watcher, re-apply once after the WM had time to manage it.
                 (None, true) => s.reapply_input_at = Some(Instant::now() + Duration::from_secs(1)),
@@ -272,17 +321,17 @@ impl<E: Send + 'static, H: AppHandler<E>> App<E, H> {
     }
 }
 
-/// Pixel rectangle of a desktop surface on an X11 monitor.
+/// Pixel rectangle of a desktop surface on a monitor.
 ///
 /// On top of windows it keeps clear of panels and docks (the EWMH
 /// `work_area`, as layer-shell compositors do on Wayland), since window
 /// managers stack "above" windows over panels too. Below windows the panels
 /// cover it anyway, and `overlay` covers them on purpose
 /// ([`crate::spec::covers_panels`]), so those use the whole monitor.
-pub(super) fn desktop_px_rect(spec: &SurfaceSpec, monitor: &X11Monitor, work_area: Option<Rect>) -> Rect {
+pub(super) fn desktop_px_rect(spec: &SurfaceSpec, monitor: &Monitor, work_area: Option<Rect>) -> Rect {
     let scale = if monitor.info.scale > 0.0 { monitor.info.scale } else { 1.0 };
     let area = match work_area {
-        Some(wa) if crate::x11::above(spec.layer) && !crate::spec::covers_panels(spec.layer) => {
+        Some(wa) if crate::native::above(spec.layer) && !crate::spec::covers_panels(spec.layer) => {
             clip_to(monitor.px, wa)
         }
         _ => monitor.px,
@@ -337,8 +386,8 @@ mod tests {
     use sonolux_core::config::{Anchor, Dimension, InstanceConfig, Layer};
     use sonolux_core::output::OutputInfo;
 
-    fn monitor(x: i32, scale: f64) -> X11Monitor {
-        X11Monitor {
+    fn monitor(x: i32, scale: f64) -> Monitor {
+        Monitor {
             info: OutputInfo {
                 name: "DP-1".into(),
                 description: String::new(),
@@ -351,6 +400,8 @@ mod tests {
                 primary: true,
             },
             px: Rect::new(x, 0, 2560, 1440),
+            #[cfg(windows)]
+            work: Rect::new(x, 0, 2560, 1440),
         }
     }
 

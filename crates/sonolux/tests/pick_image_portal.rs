@@ -2,6 +2,7 @@
 //! session bus with this test playing the portal (needs `dbus-daemon`;
 //! skipped without it).
 
+#![cfg(unix)]
 #![allow(clippy::unwrap_used)] // test helpers: a panic is the right failure
 
 use std::collections::HashMap;

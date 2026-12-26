@@ -26,7 +26,11 @@ pub fn not_running_message(path: &Path) -> String {
     } else {
         format!("no socket at {}", path.display())
     };
-    match super::login::not_running_hint() {
+    #[cfg(windows)]
+    let hint: Option<String> = None;
+    #[cfg(unix)]
+    let hint = super::login::not_running_hint();
+    match hint {
         Some(hint) => format!("the Sonolux daemon is not running ({what}).\n{hint}"),
         None => format!(
             "the Sonolux daemon is not running ({what}).\n\
@@ -785,14 +789,49 @@ fn list_offline(what: ListKind) -> Option<Result<Response>> {
         ListKind::Outputs => sonolux_platform::list_outputs()
             .map(Response::Outputs)
             .map_err(|e| anyhow!("cannot list monitors without the daemon: {e}")),
-        ListKind::Instances => return None,
+        ListKind::Instances | ListKind::Sources => return None,
     })
 }
 
-/// `sonolux list ...`. Presets, palettes and monitors also work without a
-/// daemon.
+/// `sonolux list sources`: asks the sound system itself, not the daemon.
+fn list_sound_sources(global: &GlobalArgs) -> Result<()> {
+    let sources = sonolux_audio::list_sources().map_err(|e| anyhow!("cannot list sound sources: {e}"))?;
+    if global.json {
+        let list: Vec<_> = sources
+            .iter()
+            .map(|s| {
+                serde_json::json!({
+                    "name": s.name,
+                    "description": s.description,
+                    "kind": if s.is_monitor { "output" } else { "input" },
+                    "default": s.is_default,
+                })
+            })
+            .collect();
+        return print_json(&list);
+    }
+    if sources.is_empty() {
+        println!("No sound sources found.");
+        return Ok(());
+    }
+    let mut t = Table::new(["NAME", "HEARS", "DEFAULT", "DESCRIPTION"]).max_width(terminal_width());
+    for s in &sources {
+        t.row([
+            printable(&s.name),
+            if s.is_monitor { "what an output plays" } else { "an input" }.to_owned(),
+            if s.is_default { "\u{2713}".to_owned() } else { String::new() },
+            printable(&s.description),
+        ]);
+    }
+    print!("{}", t.render());
+    Ok(())
+}
+
+/// `sonolux list ...`. Presets, palettes, monitors and sound sources also
+/// work without a daemon.
 pub fn list(global: &GlobalArgs, what: ListKind, instance: Option<&str>) -> Result<()> {
     let req = match what {
+        ListKind::Sources => return list_sound_sources(global),
         ListKind::Presets => Request::ListPresets,
         ListKind::Palettes => Request::ListPalettes,
         ListKind::Outputs => Request::ListOutputs,

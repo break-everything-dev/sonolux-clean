@@ -27,15 +27,15 @@ Examples:
 Control commands talk to the running daemon; start it with `sonolux daemon`
 or `sonolux service enable`. Run `sonolux <command> --help` for details.";
 
-/// Sonolux: sound made light. A music visualizer for the Linux desktop.
+/// Sonolux: sound made light. A music visualizer for your desktop.
 #[derive(Debug, Parser)]
 #[command(
     name = "sonolux",
     version,
-    about = "Sonolux: sound made light. A music visualizer for the Linux desktop.",
+    about = "Sonolux: sound made light. A music visualizer for your desktop.",
     long_about = "Sonolux draws music as light: as a transparent, click-through layer on \
-                  top of your windows or on the desktop, in a window, or full screen. It works on X11 and Wayland \
-                  (KDE, GNOME, wlroots).",
+                  top of your windows or on the desktop, in a window, or full screen. It works on Linux \
+                  (KDE, GNOME and others; X11 and Wayland) and, as a preview, on Windows.",
     after_help = AFTER_HELP,
     propagate_version = true,
     disable_help_subcommand = true
@@ -58,7 +58,7 @@ pub struct GlobalArgs {
     /// Only print errors.
     #[arg(short, long, global = true, conflicts_with = "verbose")]
     pub quiet: bool,
-    /// Use this config file instead of ~/.config/sonolux/config.toml.
+    /// Use this config file instead of the usual one (see `sonolux config path`).
     #[arg(long, global = true, env = "SONOLUX_CONFIG", value_name = "PATH")]
     pub config: Option<PathBuf>,
     /// Talk to the daemon on this socket instead of the default one.
@@ -267,7 +267,7 @@ pub enum Command {
     },
     /// Sonolux as your wallpaper: install the KDE Plasma wallpaper, or
     /// stream a visualizer to it (and to any PipeWire video player).
-    #[command(after_help = "\
+    #[command(hide = cfg!(windows), after_help = "\
 Examples:
   sonolux wallpaper install          then pick \"Sonolux\" in Plasma's wallpaper settings
   sonolux wallpaper open wallpaper-DP-1 --size 2560x1440 --json
@@ -362,7 +362,8 @@ Examples:
         #[command(subcommand)]
         action: ConfigAction,
     },
-    /// Install the daemon as a systemd user service (or XDG autostart entry).
+    /// Start Sonolux at every login (with systemd or XDG autostart on Linux,
+    /// as one of your start-up programs on Windows).
     Service {
         /// Action.
         #[command(subcommand)]
@@ -429,12 +430,14 @@ impl From<ModeArg> for Mode {
 /// Audio backend on the command line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum AudioBackendArg {
-    /// PipeWire if available, else PulseAudio.
+    /// What is playing: PipeWire if available, else PulseAudio; on Windows, WASAPI.
     Auto,
     /// PulseAudio protocol (also pipewire-pulse).
     Pulse,
     /// Native PipeWire.
     Pipewire,
+    /// What Windows plays (Windows only).
+    Wasapi,
     /// Raw PCM from a named pipe (e.g. MPD).
     Fifo,
     /// An audio file (see --audio-file).
@@ -449,6 +452,7 @@ impl From<AudioBackendArg> for AudioBackendKind {
             AudioBackendArg::Auto => Self::Auto,
             AudioBackendArg::Pulse => Self::Pulse,
             AudioBackendArg::Pipewire => Self::Pipewire,
+            AudioBackendArg::Wasapi => Self::Wasapi,
             AudioBackendArg::Fifo => Self::Fifo,
             AudioBackendArg::File => Self::File,
             AudioBackendArg::Synthetic => Self::Synthetic,
@@ -508,7 +512,7 @@ pub struct DaemonArgs {
     /// If no display is known yet (no WAYLAND_DISPLAY or DISPLAY), wait until
     /// the desktop session tells the systemd user manager one, then start.
     /// The systemd unit uses this.
-    #[arg(long, conflicts_with_all = ["headless", "detach"])]
+    #[arg(long, conflicts_with_all = ["headless", "detach"], hide = cfg!(windows))]
     pub wait_for_display: bool,
 }
 
@@ -590,6 +594,8 @@ pub enum ListKind {
     /// Monitors.
     #[value(alias = "monitors", alias = "monitor", alias = "output")]
     Outputs,
+    /// Sound sources, for `audio.device`.
+    Sources,
     /// Running instances.
     Instances,
 }
@@ -650,7 +656,7 @@ pub struct RenderArgs {
     #[arg(long, value_name = "PATH", required_unless_present = "thumbnails")]
     pub out: Option<PathBuf>,
     /// Write one 384x216 JPEG thumbnail per preset (ID.jpg) into DIR
-    /// (default: ~/.cache/sonolux/thumbnails, where the control panel looks).
+    /// (default: the cache folder, where the control panel looks).
     #[arg(long, value_name = "DIR", num_args = 0..=1, conflicts_with_all = ["out", "times"])]
     pub thumbnails: Option<Option<PathBuf>>,
     /// Render single frames at these times (seconds, comma-separated) into the --out directory.
@@ -764,7 +770,7 @@ fn parse_setting(s: &str) -> Result<(String, String), String> {
 /// `sonolux service ...`.
 #[derive(Debug, Clone, Subcommand)]
 pub enum ServiceAction {
-    /// Install the systemd user unit (or the XDG autostart entry).
+    /// Install the systemd user unit or the XDG autostart entry (on Windows: the start-up entry).
     Install(ServiceOpts),
     /// Stop, disable and remove the service.
     Uninstall(ServiceOpts),
@@ -836,7 +842,7 @@ pub struct WallpaperOpenArgs {
 #[derive(Debug, Clone, Default, Args)]
 pub struct ServiceOpts {
     /// Use an XDG autostart entry instead of systemd (automatic when systemd user sessions are unavailable).
-    #[arg(long)]
+    #[arg(long, hide = cfg!(windows))]
     pub autostart: bool,
 }
 

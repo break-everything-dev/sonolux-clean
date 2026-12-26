@@ -22,15 +22,18 @@ use crate::types::{GlApi, Size};
 /// Configs usable for a surface: transparent ones need an alpha channel that
 /// the window system composites (32-bit ARGB visual on X11).
 pub(crate) fn find_config(display: &Display, transparent: bool) -> Option<Config> {
+    // Windows composites every window that has an alpha channel (and asks for
+    // it); its "transparency" attribute is about something else.
+    let by_alpha = cfg!(windows);
     let template = ConfigTemplateBuilder::new()
         .with_alpha_size(if transparent { 8 } else { 0 })
-        .with_transparency(transparent)
+        .with_transparency(transparent && !by_alpha)
         .build();
     // SAFETY: `find_configs` is unsafe only because the display must be valid,
     // which the caller guarantees by owning it.
     let configs = unsafe { display.find_configs(template) }.ok()?;
     configs
-        .filter(|c| !transparent || c.supports_transparency().unwrap_or(false))
+        .filter(|c| !transparent || by_alpha || c.supports_transparency().unwrap_or(false))
         // The renderer needs desktop OpenGL 3.3 core (see `create_context`).
         .filter(|c| c.api().contains(ConfigApi::OPENGL))
         .min_by_key(|c| config_rank(c, transparent))
@@ -67,6 +70,9 @@ pub(crate) struct GlTarget {
     reset_status: Option<ResetStatusFn>,
     /// The loss was reported already (once per context).
     lost: Cell<bool>,
+    /// Shows the frames where a swap would lose their transparency.
+    #[cfg(windows)]
+    copy: std::cell::RefCell<Option<(crate::native::blend::FrameCopy, Size)>>,
 }
 
 impl std::fmt::Debug for GlTarget {
@@ -100,7 +106,16 @@ impl GlTarget {
         };
         let reset_status = if robust { reset_status_fn(display) } else { None };
         tracing::debug!("GL context: robust {robust}, reset notification {}", reset_status.is_some());
-        Ok(Self { surface, context, gl: Arc::new(gl), api, reset_status, lost: Cell::new(false) })
+        Ok(Self {
+            surface,
+            context,
+            gl: Arc::new(gl),
+            api,
+            reset_status,
+            lost: Cell::new(false),
+            #[cfg(windows)]
+            copy: std::cell::RefCell::default(),
+        })
     }
 
     pub(crate) fn gl(&self) -> &Arc<glow::Context> {
@@ -117,9 +132,26 @@ impl GlTarget {
 
     pub(crate) fn resize(&self, size: Size) {
         self.surface.resize(&self.context, nz(size.width), nz(size.height));
+        #[cfg(windows)]
+        if let Some((_, now)) = &mut *self.copy.borrow_mut() {
+            *now = size;
+        }
+    }
+
+    /// Show frames through `copy` from now on, instead of swapping.
+    #[cfg(windows)]
+    pub(crate) fn show_through(&self, copy: crate::native::blend::FrameCopy, size: Size) {
+        *self.copy.borrow_mut() = Some((copy, size));
     }
 
     pub(crate) fn swap(&self) -> Result<(), glutin::error::Error> {
+        #[cfg(windows)]
+        if let Some((copy, size)) = &mut *self.copy.borrow_mut() {
+            if let Err(e) = copy.show(&self.gl, *size) {
+                tracing::warn!("cannot show a frame: {e}");
+            }
+            return Ok(());
+        }
         self.surface.swap_buffers(&self.context)
     }
 

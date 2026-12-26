@@ -53,7 +53,9 @@ pub fn sonolux_bin() -> PathBuf {
     if let Some(bin) = std::env::var_os("SONOLUX_BIN") {
         return PathBuf::from(bin);
     }
-    let sibling = std::env::current_exe().ok().and_then(|exe| exe.parent().map(|d| d.join("sonolux")));
+    let sibling = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|d| d.join(format!("sonolux{}", std::env::consts::EXE_SUFFIX))));
     match sibling {
         Some(path) if path.is_file() => path,
         _ => PathBuf::from("sonolux"),
@@ -69,13 +71,7 @@ pub fn spawn_task(
     notify: impl Fn() + Send + 'static,
 ) {
     let spawned = std::thread::Builder::new().name("sonolux-task".into()).spawn(move || {
-        let mut args: Vec<std::ffi::OsString> = Vec::new();
-        if let Some(socket) = socket {
-            args.push("--socket".into());
-            args.push(socket.into());
-        }
-        args.extend(task.args().iter().map(Into::into));
-        let result = run_sonolux(&args);
+        let result = run_task(task, socket);
         let _ = done.send(TaskResult { task, result });
         notify();
     });
@@ -84,8 +80,19 @@ pub fn spawn_task(
     }
 }
 
-fn run_sonolux<S: AsRef<std::ffi::OsStr>>(args: &[S]) -> Result<(), String> {
-    run_with(&sonolux_bin(), args)
+/// Start the visualizer and wait until it answers.
+pub fn start_daemon(socket: Option<PathBuf>) -> Result<(), String> {
+    run_task(Task::StartDaemon, socket)
+}
+
+fn run_task(task: Task, socket: Option<PathBuf>) -> Result<(), String> {
+    let mut args: Vec<std::ffi::OsString> = Vec::new();
+    if let Some(socket) = socket {
+        args.push("--socket".into());
+        args.push(socket.into());
+    }
+    args.extend(task.args().iter().map(Into::into));
+    run_with(&sonolux_bin(), &args)
 }
 
 /// Programs started from the panel (the sonolux command, the file opener)
@@ -99,6 +106,9 @@ fn plain_env(cmd: &mut Command) -> &mut Command {
             None => cmd.env_remove(key),
         };
     }
+    // No console window for them, not even for a moment.
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(cmd, sonolux_core::windows::CREATE_NO_WINDOW);
     cmd.env_remove("SONOLUX_GPU")
 }
 
@@ -124,7 +134,14 @@ fn run_with<S: AsRef<std::ffi::OsStr>>(bin: &Path, args: &[S]) -> Result<(), Str
     }
 }
 
+/// Is Sonolux in the user's list of start-up programs?
+#[cfg(windows)]
+pub fn autostart_enabled() -> bool {
+    sonolux_core::windows::autostart().is_some()
+}
+
 /// Is Sonolux set to start at login (systemd user unit enabled, or an XDG autostart entry)?
+#[cfg(unix)]
 pub fn autostart_enabled() -> bool {
     let unit = paths::systemd_user_unit();
     let wants = |target: &str| {
@@ -136,14 +153,23 @@ pub fn autostart_enabled() -> bool {
 /// Open a file or folder with the desktop's default application.
 pub fn open_path(path: &Path) {
     let target = if path.exists() { path } else { path.parent().unwrap_or(path) };
-    if let Err(e) = plain_env(&mut Command::new("xdg-open"))
+    let opener = if cfg!(windows) { "explorer" } else { "xdg-open" };
+    if let Err(e) = plain_env(&mut Command::new(opener))
         .arg(target)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
     {
-        tracing::warn!("xdg-open {}: {e}", target.display());
+        tracing::warn!("{opener} {}: {e}", target.display());
+    }
+}
+
+/// The page of the Windows settings where the user picks an app's GPU.
+#[cfg(windows)]
+pub fn open_graphics_settings() {
+    if let Err(e) = Command::new("explorer").arg("ms-settings:display-advancedgraphics").spawn() {
+        tracing::warn!("cannot open the Windows settings: {e}");
     }
 }
 
@@ -182,12 +208,7 @@ pub fn spawn_pick_image(done: Sender<Result<Option<String>, String>>, notify: im
 
 /// `/home/me/x` as `~/x` (shorter in the config file and on screen).
 pub fn home_relative(path: &str) -> String {
-    match std::env::var("HOME") {
-        Ok(home) if !home.is_empty() && path.starts_with(&format!("{}/", home.trim_end_matches('/'))) => {
-            format!("~{}", &path[home.trim_end_matches('/').len()..])
-        }
-        _ => path.to_owned(),
-    }
+    paths::tilde(Path::new(path))
 }
 
 /// Settings of the control panel itself (`gui.toml` next to `config.toml`).

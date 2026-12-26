@@ -505,11 +505,11 @@ enum SessionEnd {
 mod tests {
     use super::*;
     use sonolux_core::config::Mode;
+    use sonolux_core::ipc::UnixListener;
     use sonolux_core::ipc::{
         read_message, write_message, AudioState, ClientMessage, InstanceStatus, ServerMessage,
     };
     use std::io::{BufRead, BufReader};
-    use std::os::unix::net::UnixListener;
     use std::time::Instant;
 
     fn status() -> StatusInfo {

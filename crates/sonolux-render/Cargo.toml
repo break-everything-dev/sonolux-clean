@@ -13,7 +13,7 @@ publish = false
 
 [features]
 default = ["headless"]
-## Headless EGL rendering (sonolux render, thumbnails, tests).
+## Rendering without a window (sonolux render, thumbnails, tests).
 headless = ["dep:khronos-egl"]
 
 [dependencies]
@@ -22,10 +22,21 @@ bytemuck.workspace = true
 glow.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
-khronos-egl = { version = "6", optional = true, features = ["dynamic"] }
 libloading = "0.8"
 fontdue = "0.9"
 png = "0.17"
+
+[target.'cfg(unix)'.dependencies]
+khronos-egl = { version = "6", optional = true, features = ["dynamic"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Graphics_OpenGL",
+    "Win32_System_LibraryLoader",
+    "Win32_UI_WindowsAndMessaging",
+] }
 
 [lints]
 workspace = true

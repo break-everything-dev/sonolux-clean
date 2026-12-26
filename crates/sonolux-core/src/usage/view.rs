@@ -170,7 +170,15 @@ pub fn elapsed(buckets: &[Bucket]) -> f64 {
 }
 
 /// The local time zone's offset from UTC at Unix time `unix`, seconds
+/// (positive east of Greenwich). 0 if Windows cannot tell.
+#[cfg(windows)]
+pub fn local_offset(unix: i64) -> i64 {
+    crate::windows::local_offset(unix).unwrap_or(0)
+}
+
+/// The local time zone's offset from UTC at Unix time `unix`, seconds
 /// (positive east of Greenwich). 0 if the C library cannot tell.
+#[cfg(unix)]
 pub fn local_offset(unix: i64) -> i64 {
     // time_t is 64 bits on every platform Sonolux builds for.
     let t = unix as libc::time_t;
