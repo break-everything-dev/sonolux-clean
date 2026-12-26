@@ -7,7 +7,7 @@ $ sonolux config path
 ~/.config/sonolux/config.toml
 ```
 
-It is `$XDG_CONFIG_HOME/sonolux/config.toml`, or whatever `--config PATH` / `SONOLUX_CONFIG` says. **Every setting has a default**, so a missing or empty file is perfectly valid. You only write what you want to change.
+It is `$XDG_CONFIG_HOME/sonolux/config.toml` (on Windows `%APPDATA%\Sonolux\config.toml`), or whatever `--config PATH` / `SONOLUX_CONFIG` says. **Every setting has a default**, so a missing or empty file is perfectly valid. You only write what you want to change.
 
 ```console
 $ sonolux config init       # write a commented starting point
@@ -27,7 +27,7 @@ The file has these parts: `default_instance` at the very top (see {ref}`instance
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `backend` | string | `"auto"` | `"auto"` (native PipeWire if it answers, else PulseAudio), `"pulse"` (PulseAudio or pipewire-pulse), `"pipewire"`, `"fifo"` (raw PCM from a named pipe), `"file"` (an audio file), or `"synthetic"` (built-in test song). |
+| `backend` | string | `"auto"` | `"auto"` (native PipeWire if it answers, else PulseAudio; on Windows `"wasapi"`), `"pulse"` (PulseAudio or pipewire-pulse), `"pipewire"`, `"wasapi"` (what Windows plays; Windows only), `"fifo"` (raw PCM from a named pipe; not on Windows), `"file"` (an audio file), or `"synthetic"` (built-in test song). |
 | `device` | string | unset | The source to capture. Unset means *the monitor of the default output*, i.e. whatever plays on your speakers. `sonolux doctor` shows what it found. |
 | `fifo_path` | path | `"/tmp/mpd.fifo"` | The named pipe for `backend = "fifo"`. |
 | `fifo_sample_rate` | integer | `44100` | Sample rate of the FIFO data (the pipe carries no header), 8000 to 192000. It must be 16-bit stereo. |
@@ -56,7 +56,7 @@ Details and troubleshooting are in {doc}`audio`.
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `gpu` | string | `"auto"` | What draws the visualization. `"auto"` uses the GPU your desktop uses (on a laptop with two, usually the built-in one; see {ref}`which-gpu`), and falls back to the CPU by itself if it cannot draw. `"software"` always draws on the CPU (Mesa's llvmpipe) and leaves the GPU alone. See {ref}`keep-it-off-the-gpu`. |
+| `gpu` | string | `"auto"` | What draws the visualization. `"auto"` uses the GPU your desktop uses (on a laptop with two, usually the built-in one; see {ref}`which-gpu`), and falls back to the CPU by itself if it cannot draw. `"software"` always draws on the CPU (Mesa's llvmpipe) and leaves the GPU alone; it has no effect on Windows, which has no such renderer. See {ref}`keep-it-off-the-gpu`. |
 | `fps` | integer | `60` | Frame-rate cap for window and full-screen instances, 1 to 360. |
 | `desktop_fps` | integer | `30` | Frame-rate cap for desktop-mode instances (the transparent layer), 1 to 360. 30 halves the cost of an always-on layer. |
 | `vsync` | boolean | `true` | Wait for the display's vertical sync. |
@@ -64,7 +64,7 @@ Details and troubleshooting are in {doc}`audio`.
 | `hidpi` | string | `"auto"` | How many pixels to draw on a high-DPI screen (desktop scale 200% or more): `"full"` draws every pixel, `"logical"` the desktop's size, scaled up by the compositor (a quarter of the work at 200%). `"auto"` is `full` on the GPU and `logical` with software rendering. Wayland with layer-shell (KDE Plasma, sway, Hyprland...) only; applies after a restart. See {ref}`high-dpi`. |
 | `silence_timeout` | float | `10.0` | Seconds of silence before fading out and idling, up to 86400. `0` disables idling. |
 | `idle_poll_hz` | float | `4.0` | How often to check for sound while idle, 0.1 to 60 per second. |
-| `pause_on_fullscreen_app` | boolean | `true` | Pause desktop layers while a full-screen application is focused (X11). |
+| `pause_on_fullscreen_app` | boolean | `true` | Pause desktop layers while a full-screen application is focused (X11 and Windows). |
 | `palette` | string | `"preset"` | `"preset"` (each visualization's own), `"auto"` (slowly cycling), `"accent"` (desktop accent colour), a colour such as `"#ff8800"` (a palette generated from it), or a palette id such as `"ocean"`. See {doc}`visualizations/palettes`. |
 | `transition_secs` | float | `2.0` | Cross-fade length between visualizations, up to 60 seconds. `0` is a cut. |
 | `osd` | boolean | `true` | Briefly show the visualization's name when it changes (window and full-screen modes). |

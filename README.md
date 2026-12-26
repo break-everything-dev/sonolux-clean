@@ -8,7 +8,7 @@
 
 Your music has been playing in the dark this whole time. Sonolux fixes that.
 
-It turns whatever you are listening to into light: a **transparent layer on your desktop** that floats on top of your windows (click-through) or behind them on the desktop, and never steals a click, a **full-screen show** for parties and movie nights, or a modest window to keep an eye on while you work. It runs on **X11 and Wayland**, on **KDE Plasma and GNOME** (and sway-like compositors), and it tries hard to behave like a polite houseguest: it falls asleep when the music stops, and you can put it on a diet with a couple of settings.
+It turns whatever you are listening to into light: a **transparent layer on your desktop** that floats on top of your windows (click-through) or behind them on the desktop, and never steals a click, a **full-screen show** for parties and movie nights, or a modest window to keep an eye on while you work. It runs on Linux, on **X11 and Wayland**, on **KDE Plasma and GNOME** (and sway-like compositors), with a [preview for **Windows**](docs/windows.md), and it tries hard to behave like a polite houseguest: it falls asleep when the music stops, and you can put it on a diet with a couple of settings.
 
 Sonolux is inspired by [GLava](https://github.com/jarcode-foss/glava), the beloved desktop visualizer, and written from the ground up under the MIT licence.
 
@@ -28,6 +28,8 @@ Sonolux is inspired by [GLava](https://github.com/jarcode-foss/glava), the belov
 - **Write your own.** A visualization is a folder with a TOML file and a GLSL shader. Hot reload included.
 
 ## Quick start
+
+(This is for Linux. On **Windows**, [download and unpack the preview](docs/windows.md#get-it).)
 
 You need a recent [Rust](https://rustup.rs) (1.89+) and a few development libraries; the [installation page](docs/installation.md) has exact package names for Debian/Ubuntu, Fedora, Arch and openSUSE. On Debian or Ubuntu:
 
@@ -74,6 +76,7 @@ The manual is built with Sphinx (sources in [`docs/`](docs/), ready for Read the
 - [Installation](docs/installation.md) and [Getting started](docs/getting-started.md)
 - [Using the control panel](docs/gui.md) and [the command line](docs/cli.md)
 - [Running in the background](docs/background.md), including keyboard shortcuts for KDE and GNOME
+- [On Windows](docs/windows.md): the preview, and what differs
 - [Desktop mode](docs/desktop-mode.md), [the KDE Plasma wallpaper](docs/plasma-wallpaper.md) and [full-screen mode](docs/fullscreen-mode.md)
 - [The gallery of all 39 visualizations](docs/visualizations/index.md) with every parameter
 - [Configuration reference](docs/configuration.md), [audio setup](docs/audio.md) and [performance tuning](docs/performance.md)
@@ -91,6 +94,7 @@ We would rather you hear it from us. Everything so far was tested in a **headles
 - **Verified** (with injected clicks and keys): the transparent, click-through desktop layer, both "on top" and "on the desktop", on X11 with Openbox, Xfwm4, Mutter, KWin and i3, on sway, on KDE's KWin Wayland (run nested in a virtual X display so real pointer clicks could be sent), and on GNOME's Mutter through XWayland ("on top" and "on the desktop" were checked on sway, KWin Wayland, GNOME (Mutter) and Openbox, and switching while running on sway and GNOME); window and full-screen modes with keys and double-click; PipeWire, PulseAudio and MPD FIFO capture.
 - **Partly verified:** KWin on X11 (transparency could not be observed).
 - **Not verified:** real KDE Plasma and GNOME Shell sessions (including GNOME's desktop-icons extension), Hyprland, Cinnamon, MATE, HiDPI (drawing at the logical size with software rendering was checked on sway at scale 2) and fractional scaling (not implemented yet), multi-monitor on X11, real input devices and sound cards.
+- **Windows is a preview**, tested on a cloud machine without a graphics card or speakers. No real PC has run it yet.
 - **GNOME has no layer-shell**, so desktop mode there runs through XWayland.
 - On X11 you need a **compositing manager** for transparency (KWin, Mutter, Xfwm4 and picom all do it).
 - The Arch and openSUSE package names on the installation page were translated from the Debian ones and not tried on those systems. The Debian/Ubuntu and Fedora lists are built in CI.

@@ -20,12 +20,13 @@ backend thread ──(rtrb, stereo f32)──> Capture::drain_into ──> Analy
 |---|---|---|
 | `pipewire` | default sink monitor (`stream.capture.sink=true`, autoconnect) | native; the session manager routes it and moves it when the default output changes; `node.passive=true` so we never keep the sink awake |
 | `pulse` | `<default sink>.monitor` via the simple API | works on PulseAudio and pipewire-pulse; re-checks the default sink every 2 s and follows changes |
+| `wasapi` | what an output of Windows plays (loopback), by default the default output | Windows only; sleeps until Windows signals new sound; nothing is signalled while nothing plays, so gaps are filled with silence; re-checks the default output every 2 s and follows changes |
 | `fifo` | raw s16le stereo at `fifo_sample_rate` from `fifo_path` | MPD `fifo` output; keeps its own write handle open so a restarting writer never causes EOF/HUP spinning |
 | `file` | a decoded file played back in real time, looping | `sonolux run --audio-file x.flac` without a sound server |
 | `synthetic` | built-in 120 BPM song (kick, clap, hats, bass, pad, arpeggio; 32-bar arrangement) | demos and screenshots without any audio system |
 
 `auto` = native PipeWire if a PipeWire server answers, else PulseAudio, else
-`AudioError::NoBackend`. Explicit backends start even if the server is not up
+`AudioError::NoBackend`; on Windows it is `wasapi`. Explicit backends start even if the server is not up
 yet; the thread retries with exponential backoff (0.5 s doubling to 10 s) and
 `status().state` reports `Connecting` / `Error(..)`. Once data flows it is
 `Playing`, or `Silent` after 1 s without signal above −62 dBFS.

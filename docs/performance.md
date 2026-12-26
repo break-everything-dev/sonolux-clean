@@ -58,6 +58,8 @@ Many laptops have a GPU built into the processor and a dedicated one. In the usu
 
 If the laptop is set to let the dedicated GPU run the screen, the desktop and Sonolux use it instead. To make Sonolux alone use the dedicated GPU in hybrid mode, start it with your system's offload variables (`DRI_PRIME=1`, or `__NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia` for NVIDIA's driver); there is rarely a reason to.
 
+On Windows, the system decides which GPU a program uses. To change it for Sonolux, open *Settings > System > Display > Graphics* and add `sonolux.exe`. Drawing on the CPU, below, is for Linux.
+
 If you would rather keep the GPU free for a game or other programs, draw on the CPU instead:
 
 ```toml

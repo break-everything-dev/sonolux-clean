@@ -1,6 +1,6 @@
 # Installation
 
-Sonolux is not in any distribution's package repositories yet, so for now you build it from source. It is a normal Rust project and the helper script `tools/install.sh` does the whole dance for you.
+Sonolux is not in any distribution's package repositories yet, so for now you build it from source. (On Windows? {doc}`windows` has its own page, and a build to download.) It is a normal Rust project and the helper script `tools/install.sh` does the whole dance for you.
 
 ```{note}
 Building takes a few minutes the first time (Rust compiles every dependency). Later builds are much faster.

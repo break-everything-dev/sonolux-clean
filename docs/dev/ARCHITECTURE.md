@@ -1,7 +1,7 @@
 # Sonolux architecture
 
 Sonolux is an MIT-licensed music visualizer, inspired by GLava, for
-Linux that runs as a transparent, click-through layer on the desktop, as an
+Linux (and, as a preview, Windows) that runs as a transparent, click-through layer on the desktop, as an
 opaque full-screen "media player" visualizer, or as a normal window, on both X11
 and Wayland (KDE Plasma, GNOME, wlroots compositors).
 
@@ -139,6 +139,37 @@ instances from the config and the well-known IPC socket.
   scales the picture up and the renderer draws a quarter of the pixels at
   scale 2. `Renderer::set_software` also starts the bloom pyramid at 270
   lines instead of 540 (one level fewer, so the glow reaches as far).
+
+## Two systems, one codebase
+
+Presets, analysis, renderer, daemon, CLI and control panel are the same code on
+Linux and Windows. Where the systems differ there are two files with the same
+interface, and `cfg` picks one, so the callers do not know:
+
+| What | Linux | Windows |
+|---|---|---|
+| Folders, start-up entry, accent colour, wallpaper | `sonolux-core/src/paths.rs`, `sonolux/src/{accent,background}.rs`, `commands/service.rs` | `sonolux-core/src/windows.rs`, `sonolux/src/windows/{accent,service}.rs` |
+| Control socket | `std`'s Unix sockets | the same sockets through `uds_windows` (`sonolux_core::ipc::{UnixListener, UnixStream}`) |
+| Sound | `sonolux-audio/src/capture/{pipewire,pulse,fifo}.rs` | `capture/wasapi.rs` |
+| Windows and layers | `sonolux-platform/src/{wayland,x11}/` | `sonolux-platform/src/windows/` |
+| OpenGL without a window | `sonolux-render/src/headless_egl.rs` | `headless_wgl.rs` |
+| Ending in order, file chooser, picture streams | `app/signals.rs`, `commands/misc.rs`, `stream.rs` | `sonolux/src/windows/{signals,dialog,stream}.rs` |
+
+`use sonolux_platform::...` never names a system. New code goes into the shared
+files unless it calls the system, and what one system lacks says so in plain
+words instead of disappearing. Windows cannot replace a running process, so a
+restart in place (`app/restart.rs`) starts a new one there, and has no CPU
+renderer to fall back on (`sonolux_core::graphics::SOFTWARE_AVAILABLE`).
+
+You do not need Windows to check most of it: with the Rust target
+`x86_64-pc-windows-gnu` and mingw-w64 installed,
+
+```sh
+cargo clippy --target x86_64-pc-windows-gnu --workspace --lib --bins --tests
+```
+
+finds what does not compile. CI builds, tests and tries it on a real Windows
+desktop (`tools/verify-windows.ps1`).
 
 ## Contracts
 

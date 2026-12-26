@@ -107,6 +107,33 @@ helpers `desktop_rect` and `resolve_x11_window_type`.
   peer process (`SO_PEERCRED` → `/proc/PID/comm`: `kwin_wayland`, `sway`,
   `mutter`/`gnome-shell`) and the X11 WM from `_NET_SUPPORTING_WM_CHECK`.
 
+## Windows: winit backend + `windows/`
+
+One winit event loop and one GL context (WGL) per window, as on X11; the
+helper in `src/windows/` has the same functions as the one in `src/x11/`.
+
+* **Desktop surfaces** are borderless popups with `WS_EX_TOOLWINDOW`
+  (not in the taskbar or Alt+Tab), `WS_EX_NOACTIVATE` (never focused) and
+  `WS_EX_LAYERED | WS_EX_TRANSPARENT` (clicks fall through). winit rewrites
+  the styles when it shows a window, so ours go on afterwards.
+* **Transparency** is DWM's: per-pixel alpha from an 8-bit alpha channel. Not
+  every driver hands its frames over in a way that keeps it (Mesa's do not,
+  and some offer it as a setting); the layer would be a black box. Before the
+  first desktop surface, `windows/blend.rs` therefore tries it with two
+  8-pixel windows in a corner and looks at the screen. If the lower one does
+  not show through, each frame is read back and shown with
+  `UpdateLayeredWindow`, which works with every driver and costs some
+  processor time. `SONOLUX_WINDOWS_LAYER=direct` or `=copy` skips the trial.
+* **Layers**: `top` and `overlay` are `HWND_TOPMOST`, `bottom` and
+  `background` are `HWND_BOTTOM`. Drawing *behind* the desktop icons would
+  need undocumented messages to Explorer, so Sonolux does not.
+* **Pausing**: event hooks (`EVENT_SYSTEM_FOREGROUND`, and moves of the
+  window in front) tell when a window that covers its whole monitor comes to
+  the front. There is no polling.
+
+`tools/verify-windows.ps1` checks all of this on a real desktop, with injected
+clicks and screenshots.
+
 ## Wayland: layer-shell backend (sctk 0.19 + glutin EGL)
 
 Same sctk / calloop / wayland-client versions as winit 0.30, so the
