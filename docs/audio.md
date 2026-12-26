@@ -9,6 +9,8 @@ With `audio.backend = "auto"` (the default) Sonolux
 1. connects to **PipeWire** natively if a PipeWire server answers,
 2. else to **PulseAudio**, which also covers PipeWire systems that provide `pipewire-pulse`.
 
+On Windows it listens to the default output through Windows itself (`wasapi`).
+
 Nothing else to configure for most desktops. `sonolux doctor` tells you what it found:
 
 ```console
@@ -40,7 +42,7 @@ device = "alsa_output.usb-Example_Speakers-00.analog-stereo.monitor"
 To find source names:
 
 ```console
-$ pactl list short sources
+$ sonolux list sources
 ```
 
 Names ending in `.monitor` capture what a specific *output* is playing. Other names (a microphone, a line-in) capture that device. With the native PipeWire backend, a name ending in `.monitor` is treated the same way, and other names are looked up as PipeWire node names.
@@ -48,6 +50,17 @@ Names ending in `.monitor` capture what a specific *output* is playing. Other na
 ```{tip}
 Use the monitor of your *real* output (speakers or headphones), not of a virtual or null sink, unless that is where your player sends its sound.
 ```
+
+## Windows
+
+`"auto"` and `"wasapi"` are the same there: Sonolux hears what Windows plays on the default output, and moves over when you change it (for example by plugging in headphones). For another one, put its name from `sonolux list sources` in `device`; the name of an input, such as a microphone, works too:
+
+```toml
+[audio]
+device = "Headphones (USB Audio)"
+```
+
+Sound that a program sends to a device in *exclusive* mode (some players offer this) cannot be heard by other programs, Sonolux included.
 
 ## MPD (via a FIFO)
 
@@ -90,7 +103,7 @@ Work through these in order:
 
 1. **Is something actually playing?** Sonolux idles after `render.silence_timeout` seconds (10 by default) of silence, and the visual fades out. Press play; it wakes within a fraction of a second.
 2. **Run `sonolux doctor`.** Look at the *Audio* section. "no PipeWire or PulseAudio server answers" means the sound server is not running or not reachable from where Sonolux runs. If you started Sonolux as a systemd service, check `systemctl --user status pipewire pipewire-pulse` (or `pulseaudio`).
-3. **"no monitor of the default output found" / "no monitor sources".** Select an output device in your desktop's sound settings, or set `audio.device` to a monitor name from `pactl list short sources`.
+3. **"no monitor of the default output found" / "no monitor sources".** Select an output device in your desktop's sound settings, or set `audio.device` to a monitor name from `sonolux list sources`.
 4. **Wrong output.** The visualizer follows the *default* output. If your music plays on another device, change the default in your sound settings, or set `audio.device` to that device's monitor.
 5. **Try the other backend.** Set `backend = "pulse"` if native PipeWire misbehaves, or `"pipewire"` if you want to rule out the Pulse layer. Restart the daemon (`sonolux quit`, then `sonolux daemon`) or use `sonolux reload`.
 6. **Test without audio.** `sonolux run --mode window --audio-backend synthetic`: if that moves, audio capture is the problem, not drawing.

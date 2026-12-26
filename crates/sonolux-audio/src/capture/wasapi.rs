@@ -130,6 +130,8 @@ fn record(cfg: &AudioConfig, sink: &mut Sink, backoff: &mut Backoff) -> Result<E
 
     let mut bytes: Vec<u8> = Vec::new();
     let mut last_sound = Instant::now();
+    // Up to here, sound or silence was handed on.
+    let mut heard_until = Instant::now();
     let mut next_check = Instant::now() + DEFAULT_CHECK_INTERVAL;
     loop {
         if sink.stopped() {
@@ -153,13 +155,16 @@ fn record(cfg: &AudioConfig, sink: &mut Sink, backoff: &mut Backoff) -> Result<E
                 frames += read;
             }
         }
+        let now = Instant::now();
         if frames > 0 {
-            last_sound = Instant::now();
-        } else {
-            let silent = (rate as f32 * wait.as_secs_f32()) as usize;
+            last_sound = now;
+            heard_until = now;
+        } else if now - heard_until >= WAIT_PLAYING {
+            let silent = (rate as f32 * (now - heard_until).as_secs_f32()) as usize;
             bytes.clear();
             bytes.resize(silent * FRAME_BYTES, 0);
             sink.push_f32le(&bytes, CHANNELS);
+            heard_until = now;
         }
         if cfg.device.is_none() && Instant::now() >= next_check {
             next_check = Instant::now() + DEFAULT_CHECK_INTERVAL;

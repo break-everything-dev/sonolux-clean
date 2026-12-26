@@ -627,7 +627,7 @@ fn process_alive(pid: u32) -> bool {
     !matches!(state, Some("Z" | "X") | None)
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     #[test]
     fn processes_are_alive_until_they_end() {

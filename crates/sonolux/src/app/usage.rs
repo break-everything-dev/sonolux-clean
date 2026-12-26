@@ -487,7 +487,7 @@ mod tests {
         m.flush();
         assert!(!m.pending.is_empty(), "kept for later");
         assert!(!path.exists());
-        lock.unlock().unwrap();
+        drop(lock);
         m.flush();
         assert!(m.pending.is_empty());
         assert!(path.exists());

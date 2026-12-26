@@ -104,6 +104,8 @@ The usage history (`usage.history`) has its switch on the *Usage* page, and the 
 
 *Use the GPU* is on by default (`gpu = "auto"`): Sonolux draws with the GPU your desktop uses, on a laptop with two usually the built-in one (see {ref}`which-gpu`). Switch it off to draw on the processor and leave the GPU alone; this costs CPU time. The change applies at once: the visualizer restarts itself in place and keeps your instances. Under the toggle the panel says what the visualizer draws on, for example "Drawing on the GPU (AMD Radeon RX 6600 ...)." or "Drawing on the processor (llvmpipe ...).", and shows any problem. If the GPU fails while the toggle is on, Sonolux moves to the processor by itself and says so here; see {doc}`troubleshooting`.
 
+On {doc}`Windows <windows>`, which chooses the graphics card for each program itself, a *Graphics card* button opens the Windows settings for that instead, and *High-DPI screens* and the named pipe are not there.
+
 *Open config file* edits the file directly; see {doc}`configuration`. If the file has a mistake, the panel shows it and offers *Check again*.
 
 (gui-and-cli)=

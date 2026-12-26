@@ -4,7 +4,7 @@
 
 <img class="sx-hero" src="_static/hero.webp" width="1280" height="360" alt="Eight Sonolux visualizations side by side: aurora, pulse ring, galaxy, synthwave horizon, neon skyline, wax lamp, mandala and cymatics">
 
-Sonolux turns the music you play into light. Put it on your desktop as a transparent layer on top of your windows (it never steals a click) or behind them on the desktop, open it full screen for a party or a movie night, or leave it in a window while you work. It runs on X11 and Wayland, on KDE Plasma and GNOME, and it is meant to sip resources, not gulp them.
+Sonolux turns the music you play into light. Put it on your desktop as a transparent layer on top of your windows (it never steals a click) or behind them on the desktop, open it full screen for a party or a movie night, or leave it in a window while you work. It runs on Linux, on X11 and Wayland, KDE Plasma and GNOME (and, as a preview, {doc}`on Windows <windows>`), and it is meant to sip resources, not gulp them.
 
 It is MIT-licensed and free of charge, and it is inspired by the much-loved GLava (with which it is not affiliated).
 
@@ -26,6 +26,7 @@ New here? Read these three in order and you will be watching your music dance in
 | Put the visualizer on the desktop | {doc}`desktop-mode` |
 | Make it your KDE Plasma wallpaper | {doc}`plasma-wallpaper` |
 | Go full screen | {doc}`fullscreen-mode` |
+| Use it on Windows | {doc}`windows` |
 | Browse all 39 visualizations | {doc}`visualizations/index` |
 | Change a setting | {doc}`configuration` |
 | Fix "I hear music but see nothing" | {doc}`audio` |
@@ -46,6 +47,7 @@ background
 desktop-mode
 plasma-wallpaper
 fullscreen-mode
+windows
 ```
 
 ```{toctree}

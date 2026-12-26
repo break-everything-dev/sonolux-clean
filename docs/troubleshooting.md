@@ -8,6 +8,8 @@ $ sonolux doctor
 
 Add `-vv` to any command (or run the daemon in a terminal with `sonolux daemon -vv`) for detailed logs. If the daemon runs as a service, read them with `journalctl --user -u sonolux`.
 
+On Windows, see also {doc}`windows`; the service, X11 and Wayland parts below do not apply there.
+
 ## Nothing appears on my desktop
 
 * **Is it running?** `sonolux status`. If it says the daemon is not running, start it: `sonolux service enable` (or just try `sonolux daemon` in a terminal and watch for errors).

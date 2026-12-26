@@ -25,8 +25,24 @@ Sonolux is brand new, and we would rather tell you exactly what has been tried t
 3. Click-through was verified with the visualizer on the `top` layer (the default), above a window, with injected clicks reaching the window behind it.
 4. There was no way to take screenshots of headless Mutter on Wayland, so what it draws could not be seen.
 5. KWin was run nested inside a virtual X display, which made screenshots and real pointer clicks possible. With click-through on, every click reached the window behind the visualizer (3 of 3, in three separate runs); with it off, the visualizer took them all. The visualizer blended translucently over a window, the `bottom` layer ("on the desktop") stayed hidden under windows, the `top` layer was drawn above a window, a full-screen window covered the `top` layer but not `overlay`, "Show Desktop" hid the window and left Sonolux on screen, a switch between virtual desktops with the Slide effect kept the `bottom` layer under the windows, and windows and full screen map correctly (keys were not injected). This ran on KWin 5.27 and on KWin 6.6 (unpacked from Ubuntu 26.04's packages). It is KWin's own Wayland server, but not a full Plasma desktop on real hardware.
+6. Both choices were checked on sway, KWin Wayland, GNOME (Mutter) and Openbox, and switching while running on sway and GNOME. Other window managers were checked earlier for the layer behind windows only; "on top" uses the same window hints there but was not tried again.
 
 Versions used: Xvfb 21.1, XWayland 23.2, Mesa 25.2 (llvmpipe), picom 10.2, Openbox 3.6, Xfwm4 4.18, i3 4.23, KWin 5.27 and 6.6 (Wayland), Mutter 46.2, sway 1.9. The per-feature columns (occlusion, hotplug, idle CPU) and the commands to reproduce every run are in the developer document, [`dev/platform.md`](dev/platform.md#compatibility-matrix).
+
+(windows-tested)=
+## Windows (preview)
+
+Checked on every change on GitHub's Windows machine, which has no graphics card, no speakers and nobody in front of it: Windows Server 2025 (the same desktop as Windows 11) with Mesa's software OpenGL (`tools/verify-windows.ps1`).
+
+| Part | Status |
+|---|---|
+| Builds; all tests of the shared code; every visualization draws a picture | ✓ |
+| The layer on top: placed at the bottom, transparent, clicks reach the window behind it, the focus stays where it was, not in Alt+Tab | ✓ |
+| The layer on the desktop, behind the windows | ✓ |
+| Full screen, a window, the control panel | ✓ opened and looked at |
+| The background visualizer, its commands, start at sign-in | ✓ (the entry was run by hand, not by signing in) |
+| Hearing what Windows plays | WASAPI_STATUS |
+| Real PCs: graphics cards, speakers and headphones, Windows 10, several monitors, scaling (150% and the like), battery | ✗ not checked yet |
 
 ## The KDE Plasma wallpaper
 
@@ -59,8 +75,6 @@ Versions used: Xvfb 21.1, XWayland 23.2, Mesa 25.2 (llvmpipe), picom 10.2, Openb
 * **Hyprland, Cinnamon, MATE, XFCE with real panels**, and other desktops.
 
 ## Known limitations
-6. Both choices were checked on sway, KWin Wayland, GNOME (Mutter) and Openbox, and switching while running on sway and GNOME. Other window managers were checked earlier for the layer behind windows only; "on top" uses the same window hints there but was not tried again.
-
 * On GNOME, "on top" uses a dock-type window, because Mutter always keeps desktop-type windows at the bottom. "On the desktop" keeps the desktop-type window.
 * GNOME has no layer-shell protocol, so desktop mode runs through XWayland, and a process that shows desktop layers runs all its windows there, including full-screen ones.
 * No fractional scaling yet (see above).
@@ -68,6 +82,6 @@ Versions used: Xvfb 21.1, XWayland 23.2, Mesa 25.2 (llvmpipe), picom 10.2, Openb
 * On KDE Wayland, `layer = "background"` can be hidden behind Plasma's wallpaper; use `bottom` (or `desktop`).
 * On KDE Plasma 6 Wayland, "Show Desktop" leaves Sonolux on screen (checked on KWin 6.6, both layers). On Plasma 5 Wayland it raises Plasma's desktop over the desktop layer until it ends (checked on KWin 5.27); the top layer stays.
 * On Wayland, applications cannot be told that a layer is fully covered; hidden layers simply stop receiving frame callbacks (the compositor stops asking for frames), which has the same effect. On X11, full-screen applications are detected and the layer pauses.
-* Desktop-ready visualizations are 17 of 36; the rest need an opaque canvas.
+* Desktop-ready visualizations are 21 of 39; the rest need an opaque canvas.
 
 If your setup is not in the table, run `sonolux doctor` and tell us what it says, whether it worked or not: <https://github.com/break-everything-dev/sonolux/issues>.

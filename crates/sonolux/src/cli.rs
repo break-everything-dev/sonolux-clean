@@ -594,6 +594,8 @@ pub enum ListKind {
     /// Monitors.
     #[value(alias = "monitors", alias = "monitor", alias = "output")]
     Outputs,
+    /// Sound sources, for `audio.device`.
+    Sources,
     /// Running instances.
     Instances,
 }

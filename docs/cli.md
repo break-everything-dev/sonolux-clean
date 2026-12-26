@@ -23,7 +23,7 @@ Commands fall into three groups:
 
 ## Control commands
 
-These need the daemon: start it with `sonolux service enable` (now and at every login) or `sonolux daemon`. If it is not running, they say so and exit with code 3. (`sonolux list presets`, `list palettes` and `list outputs` also work without it.) With `--json`, errors are printed on standard output too, as `{"error": {"kind": "...", "message": "..."}}`, with the same exit code.
+These need the daemon: start it with `sonolux service enable` (now and at every login) or `sonolux daemon`. If it is not running, they say so and exit with code 3. (`sonolux list presets`, `list palettes`, `list outputs` and `list sources` also work without it.) With `--json`, errors are printed on standard output too, as `{"error": {"kind": "...", "message": "..."}}`, with the same exit code.
 
 ### Which instance? (`-i`)
 
@@ -214,6 +214,7 @@ On a real desktop, a Graphics line follows the Platform line. For example `Graph
 $ sonolux list presets             # every visualization (add --json for parameters)
 $ sonolux list palettes            # every colour palette
 $ sonolux list outputs             # your monitors and their connector names (alias: monitors)
+$ sonolux list sources             # what Sonolux can listen to, for `audio.device`
 $ sonolux list instances           # what is running
 $ sonolux subscribe                # watch events live (alias: events); Ctrl+C to stop
 desktop: preset → hyperspace
@@ -281,7 +282,7 @@ $ sonolux run --audio-backend synthetic --mode window      # built-in test song
 | `--preset ID` | Show only this one instead of following the playlist. |
 | `--output NAME` | Monitor connector, `all` or `primary`. |
 | `-i, --instance NAME` | Use this instance from your config (or name the new one). |
-| `--audio-backend`, `--audio-file` | Where the sound comes from: `auto`, `pulse`, `pipewire`, `fifo`, `file`, `synthetic`. |
+| `--audio-backend`, `--audio-file` | Where the sound comes from: `auto`, `pulse`, `pipewire`, `wasapi` (Windows), `fifo`, `file`, `synthetic`. |
 | `--size WxH` | Window size for `--mode window`. |
 | `--watch` | Reload your own presets automatically whenever their files change. Great while writing shaders. |
 
@@ -375,7 +376,7 @@ $ sonolux service uninstall        # stop, disable and remove it
 $ sonolux service status           # installed? enabled? running?
 ```
 
-Add `--autostart` to use a desktop autostart entry instead of a systemd user service (this is automatic when systemd user sessions are unavailable).
+Add `--autostart` to use a desktop autostart entry instead of a systemd user service (this is automatic when systemd user sessions are unavailable). On Windows, Sonolux becomes one of your start-up programs instead ({doc}`windows`).
 
 ### `sonolux doctor`
 

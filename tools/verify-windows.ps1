@@ -146,16 +146,6 @@ try {
     Check "on the desktop, it is behind the window" ((Other (Shot "desktop-behind") $colour 0.65 1.0) -lt 20)
     Sonolux layer top | Out-Null
 
-    # The window under the layer fills the screen, as a game or a film does.
-    Sonolux config set render.pause_on_fullscreen_app true | Out-Null
-    Start-Sleep 2; [Windows.Forms.Application]::DoEvents()
-    $one = Shot "paused"; Start-Sleep 1; $two = Shot "paused"
-    $moved = 0
-    for ($x = 3; $x -lt $one.Width; $x += 5) { for ($y = [int]($one.Height * 0.65); $y -lt $one.Height; $y += 5) {
-        if ($one.GetPixel($x, $y) -ne $two.GetPixel($x, $y)) { $moved++ } } }
-    Check "pauses behind a full-screen app" ($moved -lt 5) $moved
-    Sonolux config set render.pause_on_fullscreen_app false | Out-Null
-
     Sonolux fullscreen --preset aurora | Out-Null
     $full = Wait-For { (Status).instances.Count -eq 2 }
     Start-Sleep 3
@@ -166,7 +156,21 @@ try {
     $null = Shot "window"
     Check "a window" ((Status).instances.name -contains "win")
     Sonolux stop win | Out-Null
+
+    # The window under the layer fills the screen, as a game or a film does.
+    Sonolux quit | Out-Null
+    $null = Wait-For { -not (Status) } 10
+    Sonolux config set render.pause_on_fullscreen_app true | Out-Null
+    $form.Activate(); [Windows.Forms.Application]::DoEvents()
+    Sonolux daemon --detach | Out-Null
+    Start-Sleep 4; [Windows.Forms.Application]::DoEvents()
+    $one = Shot "paused"; Start-Sleep 1; $two = Shot "paused"
+    $moved = 0
+    for ($x = 3; $x -lt $one.Width; $x += 5) { for ($y = [int]($one.Height * 0.65); $y -lt $one.Height; $y += 5) {
+        if ($one.GetPixel($x, $y) -ne $two.GetPixel($x, $y)) { $moved++ } } }
+    Check "pauses behind a full-screen app" ($moved -lt 5) $moved
     $form.Hide()
+    $s = Status
 
     $panel = Start-Process "$Bin\sonolux-gui.exe" -PassThru
     Start-Sleep 6

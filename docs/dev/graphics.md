@@ -12,6 +12,8 @@ This page describes how `render.gpu` works inside Sonolux, and how the visualize
 
 On-screen modes (`run`, `daemon`, `fullscreen`) follow the compositor. `render`, thumbnails and the doctor's render check are headless: they use the driver's default device (Mesa's surfaceless platform, else the first EGL device) and still honour `render.gpu`. `daemon --headless` is a test mode with no graphics.
 
+Windows has no CPU renderer, so only `auto` exists there: `software` is ignored with a warning, and nothing falls back.
+
 ## Restart in place
 
 The driver's choice cannot be changed in a running process, so a mode change re-executes the program (`crates/sonolux/src/app/restart.rs`). The running state (instances, visualization, palette, parameters, opacity, pause state) is serialised as JSON into `SONOLUX_RESTART`, then `/proc/self/exe` is exec'd with the same arguments. The process id stays the same, so systemd keeps tracking it. The new image starts with the new mode's OpenGL environment. The control socket stays open: its listening descriptor and its lock are inherited (`SONOLUX_IPC_FDS`), so a client that connects during the restart waits in the listen backlog and is answered by the new image. Subscribers see their stream close (no `shutting_down` event is sent) and `sonolux events` reconnects. A quit (signal or `sonolux quit`) that arrives while a restart is pending wins over it. `sonolux render` uses the same mechanism (without instances) to fall back to the CPU.

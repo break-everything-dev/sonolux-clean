@@ -71,7 +71,7 @@ pub fn expand(source: &str) -> Result<PathBuf, String> {
         }
         // file:///C:/Users/me/x.png
         #[cfg(windows)]
-        let rest = rest.trim_start_matches('/');
+        let rest = if rest.as_bytes().get(2) == Some(&b':') { &rest[1..] } else { rest };
         return Ok(PathBuf::from(percent_decode(rest)?));
     }
     if source.contains("://") {
@@ -235,7 +235,7 @@ fn kde_wallpaper() -> Result<PathBuf, String> {
 
 /// The `Image=` of the image wallpaper of the desktop on the first screen
 /// (or of any desktop when none says which screen it is on).
-#[cfg(any(unix, test))]
+#[cfg(unix)]
 fn kde_image_setting(text: &str) -> Option<String> {
     // [Containments][N] holds `lastScreen=` and `wallpaperplugin=`;
     // [Containments][N][Wallpaper][org.kde.image][General] holds `Image=`.
@@ -325,7 +325,7 @@ fn gnome_wallpaper() -> Result<PathBuf, String> {
 }
 
 /// `'text'` (as `gsettings get` prints a string) without the quotes.
-#[cfg(any(unix, test))]
+#[cfg(unix)]
 fn gvariant_string(s: &str) -> Option<String> {
     let s = s.trim();
     let inner = s.strip_prefix('\'').and_then(|s| s.strip_suffix('\''))?;
@@ -333,7 +333,7 @@ fn gvariant_string(s: &str) -> Option<String> {
 }
 
 /// The first existing image of a GNOME slideshow or day/night XML file.
-#[cfg(any(unix, test))]
+#[cfg(unix)]
 fn slideshow_image(xml: &str) -> Option<PathBuf> {
     let mut rest = xml;
     while let Some(start) = rest.find('>') {
@@ -361,6 +361,8 @@ mod tests {
     fn sources_expand_to_paths() {
         assert_eq!(expand("file:///a%20b/c.png").unwrap(), PathBuf::from("/a b/c.png"));
         assert_eq!(expand("file://localhost/x.jpg").unwrap(), PathBuf::from("/x.jpg"));
+        #[cfg(windows)]
+        assert_eq!(expand("file:///C:/a%20b/c.png").unwrap(), PathBuf::from("C:/a b/c.png"));
         assert!(expand("https://example.org/x.png").is_err());
         assert!(expand("file://host/x.png").is_err());
         assert_eq!(expand("/abs/x.png").unwrap(), PathBuf::from("/abs/x.png"));
@@ -368,6 +370,7 @@ mod tests {
         assert!(!is_desktop_wallpaper("wallpaper.png"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn plasma_settings_pick_the_first_screen() {
         let text = "\
@@ -394,6 +397,7 @@ Image=file:///first.png
         assert_eq!(kde_image_setting("[General]\nImage=x"), None);
     }
 
+    #[cfg(unix)]
     #[test]
     fn gnome_values_and_slideshows() {
         assert_eq!(gvariant_string("'file:///usr/x.png'\n").as_deref(), Some("file:///usr/x.png"));
