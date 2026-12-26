@@ -4,7 +4,7 @@
 The release binaries statically link a few hundred Rust crates. Their MIT,
 BSD, ISC, Zlib, ... licences require the copyright notice and licence text
 to ship with binary copies. This script collects, for every crate linked
-into `sonolux` and `sonolux-gui` on Linux (normal dependencies only: build
+into `sonolux` and `sonolux-gui` (normal dependencies only: build
 scripts and proc-macros do not end up in the binaries), the licence files
 the crate itself ships (LICENSE*, COPYING*, NOTICE*, ...), plus the bundled
 fonts, and writes one plain-text file.
@@ -14,6 +14,7 @@ Cargo's local registry, i.e. after a build):
 
     python3 tools/third_party_licenses.py > THIRD_PARTY_LICENSES.txt
 
+An argument names another target than Linux: `x86_64-pc-windows-msvc`.
 `tools/install.sh` runs it and installs the result next to THIRD_PARTY.md.
 Crates that ship no licence file are listed with their SPDX expression,
 authors and repository so their notices can be found.
@@ -27,7 +28,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 BINARIES = ("sonolux", "sonolux-gui")
-TARGET = "x86_64-unknown-linux-gnu"
+LINUX = "x86_64-unknown-linux-gnu"
 LICENCE_PREFIXES = ("license", "licence", "copying", "notice", "unlicense", "copyright", "authors")
 # Files of crates that embed assets with their own licences.
 EXTRA_FILES = {
@@ -40,10 +41,10 @@ OWN_ASSETS = [
 ]
 
 
-def metadata():
+def metadata(target):
     out = subprocess.run(
-        ["cargo", "metadata", "--format-version", "1", "--locked", "--filter-platform", TARGET],
-        cwd=ROOT, check=True, capture_output=True, text=True,
+        ["cargo", "metadata", "--format-version", "1", "--locked", "--filter-platform", target],
+        cwd=ROOT, check=True, capture_output=True, encoding="utf-8",
     ).stdout
     return json.loads(out)
 
@@ -88,8 +89,9 @@ def read(path):
 
 
 def main():
-    pkgs = linked_packages(metadata())
+    pkgs = linked_packages(metadata(sys.argv[1] if len(sys.argv) > 1 else LINUX))
     out = sys.stdout
+    out.reconfigure(encoding="utf-8")
     rule = "=" * 78
     out.write("Third-party licences for the Sonolux binaries (sonolux, sonolux-gui)\n")
     out.write(f"{rule}\n\nSonolux itself is MIT-licensed (see LICENSE). The binaries contain the\n"

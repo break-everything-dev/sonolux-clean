@@ -89,7 +89,7 @@ PY
 
 answering() { "$BIN" status >/dev/null 2>&1; }
 wait_answering() { for _ in $(seq 1 ${1:-80}); do answering && return 0; sleep 0.1; done; return 1; }
-surface_ready() { grep -qE "surface#1: (ready|X11 desktop window)" "$1"; }
+surface_ready() { grep -qE "surface#1: (ready|desktop window)" "$1"; }
 
 # run_case NAME DISPLAY-VAR DISPLAY-VALUE: the whole login replay.
 run_case() {
